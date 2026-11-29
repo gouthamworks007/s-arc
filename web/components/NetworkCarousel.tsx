@@ -50,12 +50,12 @@ export default function NetworkCarousel() {
       image: "/showcase-courtyard.webp",
     },
     {
-      id: "plot-intelligence",
+      id: "plot-my-land",
       badge: "KMBR & CENT TOOL",
-      title: "Plot Intelligence",
+      title: "Plot My Land",
       desc: "Interactive plot dimensioning, Cent-to-SqFt conversion, and indicative KMBR 2019 setback projections.",
-      href: "/plot-intelligence",
-      linkText: "Open Plot Intelligence",
+      href: "/plot-my-land",
+      linkText: "Open Plot My Land",
       image: "https://images.unsplash.com/photo-1524813686514-a57563d77d66?auto=format&fit=crop&w=800&q=80",
     },
     {

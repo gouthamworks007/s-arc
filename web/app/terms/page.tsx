@@ -25,9 +25,9 @@ export default function TermsPage() {
       </div>
 
       <div className="space-y-3">
-        <h2 className="text-xl font-serif text-charcoal font-normal">2. Plot Intelligence & Statutory Approvals</h2>
+        <h2 className="text-xl font-serif text-charcoal font-normal">2. Plot My Land &amp; Statutory Approvals</h2>
         <p>
-          Dimension calculators, Cent-to-SqFt conversions, and Kerala Municipality Building Rules (KMBR 2019) / KPBR setback projections shown in Plot Intelligence are indicative planning estimates only. Final construction requires an on-site topographical survey, structural soil engineering, and formal sanction approval from your local municipal or panchayat authority.
+          Dimension calculators, Cent-to-SqFt conversions, and Kerala Municipality Building Rules (KMBR 2019) / KPBR setback projections shown in Plot My Land are indicative planning estimates only. Final construction requires an on-site topographical survey, structural soil engineering, and formal sanction approval from your local municipal or panchayat authority.
         </p>
       </div>
 

@@ -444,7 +444,7 @@ export default function SmartSearch({ onSearch }: SmartSearchProps) {
                 plans to it.
               </p>
               <Link
-                href="/plot-intelligence"
+                href="/plot-my-land"
                 className="inline-block text-[13px] font-sans font-medium text-charcoal underline underline-offset-4 decoration-copper hover:text-copper transition-colors"
               >
                 Or map your plot on satellite view
@@ -784,15 +784,15 @@ export default function SmartSearch({ onSearch }: SmartSearchProps) {
                     <ArrowRight className="w-4 h-4 text-white group-hover:translate-x-1 transition-transform" />
                   </button>
 
-                  {/* Direct Link to Plot Intelligence Workspace */}
+                  {/* Direct Link to Plot My Land Workspace */}
                   <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-2.5 text-[12px] font-sans border-t border-warm-border/60">
                     <span className="text-mutedText">Want to map setbacks on your exact plot?</span>
                     <Link
-                      href={`/plot-intelligence?cents=${isCustom ? customCents : (activeSize.sqft / 435.6).toFixed(1)}&shape=${encodeURIComponent(shapeId)}&direction=${encodeURIComponent(directionId)}&location=${encodeURIComponent(location)}&live=true&guide=true`}
+                      href={`/plot-my-land?cents=${isCustom ? customCents : (activeSize.sqft / 435.6).toFixed(1)}&shape=${encodeURIComponent(shapeId)}&direction=${encodeURIComponent(directionId)}&location=${encodeURIComponent(location)}&live=true&guide=true`}
                       className="inline-flex items-center gap-1.5 text-copper hover:text-copper-dark font-medium underline underline-offset-4 decoration-copper/60 transition-colors group"
                     >
                       <Compass className="w-3.5 h-3.5 text-copper shrink-0 group-hover:rotate-45 transition-transform" />
-                      <span>Open in Plot Intelligence</span>
+                      <span>Open in Plot My Land</span>
                       <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
                     </Link>
                   </div>

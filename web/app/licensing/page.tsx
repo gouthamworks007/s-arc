@@ -48,8 +48,8 @@ export default function LicensingPage() {
             verified architects
           </Link>{" "}
           or check{" "}
-          <Link href="/plot-intelligence" className="text-copper hover:underline font-medium">
-            Plot Intelligence
+          <Link href="/plot-my-land" className="text-copper hover:underline font-medium">
+            Plot My Land
           </Link>
           .
         </p>

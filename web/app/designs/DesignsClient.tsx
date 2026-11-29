@@ -567,11 +567,11 @@ function DesignsCatalogContent() {
               </div>
 
               <Link
-                href={`/plot-intelligence?cents=${activePlotInfo.cents}&shape=${encodeURIComponent(shapeParam || "Rectangular")}&direction=${encodeURIComponent(directionParam || "North Facing")}&location=${encodeURIComponent(locationParam || searchQuery || "")}&live=true&guide=true`}
+                href={`/plot-my-land?cents=${activePlotInfo.cents}&shape=${encodeURIComponent(shapeParam || "Rectangular")}&direction=${encodeURIComponent(directionParam || "North Facing")}&location=${encodeURIComponent(locationParam || searchQuery || "")}&live=true&guide=true`}
                 className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-copper hover:bg-copper-hover text-white text-xs font-medium font-sans rounded-xl shrink-0 transition-all shadow-md group relative z-10 hover:scale-[1.02]"
               >
                 <Compass className="w-4 h-4 text-white" />
-                <span>Open in Plot Guide</span>
+                <span>Open in Plot My Land</span>
                 <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-1" />
               </Link>
             </div>

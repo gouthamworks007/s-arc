@@ -16,7 +16,7 @@ const FAQS = [
   },
   {
     q: "How is plot size measured in Kerala (Cents to Sq.Ft)?",
-    a: "1 Cent equals 435.6 square feet (approx. 40.468 square meters). Use S-ARC Plot Intelligence to convert Cents to Sq.Ft automatically and preview indicative setback envelopes.",
+    a: "1 Cent equals 435.6 square feet (approx. 40.468 square meters). Use S-ARC Plot My Land to convert Cents to Sq.Ft automatically and preview indicative setback envelopes.",
   },
   {
     q: "What is the difference between Blue-Tick and Grey-Tick architects?",
@@ -56,10 +56,10 @@ export default function FaqPage() {
           Browse Designs
         </Link>
         <Link
-          href="/plot-intelligence"
+          href="/plot-my-land"
           className="inline-flex items-center px-5 py-2.5 rounded-full border border-warm-border bg-white hover:border-copper text-charcoal text-xs font-medium transition-colors"
         >
-          Open Plot Intelligence
+          Open Plot My Land
         </Link>
         <Link
           href="/contact"
