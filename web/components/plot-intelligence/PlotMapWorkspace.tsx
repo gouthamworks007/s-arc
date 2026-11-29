@@ -30,6 +30,7 @@ import {
 import {
   validatePolygonCoordinates,
   generateSampleKeralaPlot,
+  getCoordinatesCenter,
 } from "@/lib/plot-measurements";
 import { PlotAnalysisData } from "@/lib/types";
 
@@ -233,16 +234,22 @@ export default function PlotMapWorkspace({
           centerLng
         );
       }
-
-      if (onLoadSamplePlot) {
-        onLoadSamplePlot();
-      }
     },
-    [pushHistory, onIsClosedChange, onRoadFacingIndexChange, onLocationDetected, onLoadSamplePlot]
+    [pushHistory, onIsClosedChange, onRoadFacingIndexChange, onLocationDetected]
   );
 
-  // Generate sample plot immediately at detected live location, active focus, or current map center
+  // Generate sample plot immediately around existing selected plot/points, detected live location, active focus, or current map center
   const handleSamplePlotClick = useCallback(() => {
+    const existingCenter = getCoordinatesCenter(coordinates);
+    if (existingCenter) {
+      applySamplePlotAt(
+        existingCenter.lng,
+        existingCenter.lat,
+        liveLocationRef.current?.name || focusLocation?.label || "Selected Plot"
+      );
+      return;
+    }
+
     if (liveLocationRef.current) {
       applySamplePlotAt(
         liveLocationRef.current.lng,
@@ -272,7 +279,7 @@ export default function PlotMapWorkspace({
       }
     }
     applySamplePlotAt(centerLng, centerLat, "Kerala Residential Plot");
-  }, [applySamplePlotAt, focusLocation]);
+  }, [applySamplePlotAt, coordinates, focusLocation]);
 
   // Clear rubberband lines
   const clearRubberband = () => {
@@ -954,8 +961,17 @@ export default function PlotMapWorkspace({
                 </span>
               </div>
 
-              {/* Complete Boundary button appears when >= 3 points exist */}
-              {coordinates.length >= 3 && (
+              {/* Offer quick sample plot centered around placed corner(s) when < 3 points exist */}
+              {coordinates.length < 3 ? (
+                <button
+                  type="button"
+                  onClick={handleSamplePlotClick}
+                  className="px-2.5 py-1.5 min-h-[34px] rounded-xl bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 hover:bg-cyan-500 hover:text-black font-medium transition-all flex items-center gap-1 text-[11px]"
+                >
+                  <Sparkles className="w-3 h-3" />
+                  <span>Try Sample Around Here</span>
+                </button>
+              ) : (
                 <button
                   type="button"
                   onClick={handleCompleteBoundary}

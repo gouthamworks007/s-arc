@@ -336,4 +336,27 @@ export function generateSampleKeralaPlot(
   ];
 }
 
+/**
+ * Returns the bounding-box center of a coordinate list, or null when empty.
+ */
+export function getCoordinatesCenter(
+  coords: [number, number][]
+): { lng: number; lat: number } | null {
+  if (!coords || coords.length === 0) return null;
+  let minLng = Infinity;
+  let maxLng = -Infinity;
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  for (const [lng, lat] of coords) {
+    if (lng < minLng) minLng = lng;
+    if (lng > maxLng) maxLng = lng;
+    if (lat < minLat) minLat = lat;
+    if (lat > maxLat) maxLat = lat;
+  }
+  return {
+    lng: (minLng + maxLng) / 2,
+    lat: (minLat + maxLat) / 2,
+  };
+}
+
 

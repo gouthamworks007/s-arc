@@ -27,7 +27,11 @@ import ConsultArchitectModal from "@/components/plot-intelligence/ConsultArchite
 import ProjectModal from "@/components/ProjectModal";
 import PlotGuideOverlay from "@/components/plot-intelligence/PlotGuideOverlay";
 
-import { analyzePlotBoundary, generateSampleKeralaPlot } from "@/lib/plot-measurements";
+import {
+  analyzePlotBoundary,
+  generateSampleKeralaPlot,
+  getCoordinatesCenter,
+} from "@/lib/plot-measurements";
 import { matchArchitecturalPlans } from "@/lib/plan-matching";
 import { useProjects } from "@/lib/projectsContext";
 import { useAuth } from "@/lib/authContext";
@@ -59,6 +63,7 @@ export default function PlotMyLandClient() {
   const [selectedUnit, setSelectedUnit] = useState<KeralaLandUnit>("cent");
   const [locationName, setLocationName] = useState("Ernakulam, Kerala");
   const [detectedLabel, setDetectedLabel] = useState<string | null>(null);
+  const [activeCoords, setActiveCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [focusLocation, setFocusLocation] = useState<{
     lat: number;
     lng: number;
@@ -108,22 +113,25 @@ export default function PlotMyLandClient() {
     meta?: { zoom?: number; notice?: string; isApproximate?: boolean }
   ) => {
     setLocationName(displayName);
+    setActiveCoords({ lat, lng });
     setFocusLocation({ lat, lng, label: displayName, ...meta });
   };
 
-  // Load realistic sample plot (10.5 Cent Kerala plot) centered at active focus or Central Kerala
+  // Load realistic sample plot (10.5 Cent Kerala plot) centered around selected plot, active location, or Central Kerala
   const handleLoadSamplePlot = () => {
-    const lat = focusLocation?.lat ?? 9.9816;
-    const lng = focusLocation?.lng ?? 76.2999;
+    const existingCenter = getCoordinatesCenter(coordinates);
+    const lat = existingCenter?.lat ?? focusLocation?.lat ?? activeCoords?.lat ?? 9.9816;
+    const lng = existingCenter?.lng ?? focusLocation?.lng ?? activeCoords?.lng ?? 76.2999;
     const sampleCoords = generateSampleKeralaPlot(lng, lat, 10.5);
     setCoordinates(sampleCoords);
     setIsClosed(true);
     setRoadFacingIndex(0);
-    const label = locationName && !locationName.includes("Sample")
-      ? `${locationName} (Sample 10.5 Cents)`
-      : "Kerala Residential Plot (Sample 10.5 Cents)";
-    setLocationName(label);
-    setFocusLocation(null);
+    setActiveCoords({ lat, lng });
+    const baseName =
+      locationName && !locationName.includes("(Sample")
+        ? locationName
+        : "Kerala Residential Plot";
+    setLocationName(`${baseName} (Sample 10.5 Cents)`);
   };
 
   // Load saved plot from drawer or dashboard
@@ -138,6 +146,7 @@ export default function PlotMyLandClient() {
       setRoadFacingIndex(saved.road_side_index || 0);
       if (saved.location_name) setLocationName(saved.location_name);
       if (saved.center_lat && saved.center_lng) {
+        setActiveCoords({ lat: saved.center_lat, lng: saved.center_lng });
         setFocusLocation({
           lat: saved.center_lat,
           lng: saved.center_lng,
@@ -376,11 +385,11 @@ export default function PlotMyLandClient() {
                   onRoadFacingIndexChange={setRoadFacingIndex}
                   analysis={analysis}
                   focusLocation={focusLocation}
-                  onLocationDetected={(name, displayName) => {
+                  onLocationDetected={(name, displayName, lat, lng) => {
                     setLocationName(displayName || name);
                     setDetectedLabel(name);
+                    setActiveCoords({ lat, lng });
                   }}
-                  onLoadSamplePlot={handleLoadSamplePlot}
                   className="h-full w-full"
                 />
               </div>
