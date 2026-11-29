@@ -110,7 +110,7 @@ export default function SavedPlotsDrawer({
                 Save and organize your measured land parcels, sync CAD recommendations, and export reports across all devices.
               </p>
               <Link
-                href="/login?redirect=/plot-intelligence"
+                href="/login?redirect=/plot-my-land"
                 className="inline-block px-5 py-2.5 rounded-xl bg-copper text-white text-xs font-sans font-medium hover:bg-copper-dark transition-colors"
               >
                 Sign In to S-ARC

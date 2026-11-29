@@ -67,13 +67,6 @@ export default function PlotAnalysisSidebar({
             <span className="text-[10px] tracking-widestExtra uppercase text-copper font-semibold">
               Plot Analysis
             </span>
-            <button
-              onClick={onOpenSavedPlots}
-              className="text-xs font-sans font-medium text-charcoal/70 hover:text-copper flex items-center gap-1.5 transition-colors"
-            >
-              <FolderHeart className="w-3.5 h-3.5" />
-              <span>Saved Plots</span>
-            </button>
           </div>
 
           <div className="p-5 rounded-2xl bg-warm-card border border-warm-border text-center space-y-3">
@@ -126,7 +119,7 @@ export default function PlotAnalysisSidebar({
   return (
     <div className="bg-white rounded-3xl border border-warm-border p-6 shadow-card space-y-6 flex flex-col justify-between">
       <div className="space-y-6">
-        {/* Header with Title and Saved Plots Link */}
+        {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-warm-border">
           <div>
             <span className="text-[10px] tracking-widestExtra uppercase text-copper font-semibold">
@@ -136,15 +129,6 @@ export default function PlotAnalysisSidebar({
               Measured Property
             </h3>
           </div>
-
-          <button
-            onClick={onOpenSavedPlots}
-            className="text-xs font-sans font-medium text-charcoal/70 hover:text-copper flex items-center gap-1.5 transition-colors p-1.5 rounded-lg hover:bg-warm-grey"
-            title="Open saved plots"
-          >
-            <FolderHeart className="w-4 h-4 text-copper" />
-            <span className="hidden sm:inline">Saved Plots</span>
-          </button>
         </div>
 
         {/* Primary Area Showcase */}

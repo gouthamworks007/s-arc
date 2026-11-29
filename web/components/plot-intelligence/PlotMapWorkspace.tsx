@@ -185,13 +185,16 @@ export default function PlotMapWorkspace({
       if (map) {
         const line = turf.lineString(sampleCoords);
         const [minX, minY, maxX, maxY] = turf.bbox(line);
+        const isSmallViewport = typeof window !== "undefined" && window.innerWidth < 640;
         map.fitBounds(
           [
             [minX, minY],
             [maxX, maxY],
           ],
           {
-            padding: { top: 90, bottom: 100, left: 90, right: 90 },
+            padding: isSmallViewport
+              ? { top: 68, bottom: 112, left: 48, right: 64 }
+              : { top: 90, bottom: 100, left: 90, right: 90 },
             maxZoom: 19.5,
             duration: 900,
             pitch: 0,
@@ -217,9 +220,8 @@ export default function PlotMapWorkspace({
     [pushHistory, onIsClosedChange, onRoadFacingIndexChange, onLocationDetected, onLoadSamplePlot]
   );
 
-  // Generate sample plot prioritizing detected live location or active viewport
+  // Generate sample plot immediately at detected live location, active focus, or current map center
   const handleSamplePlotClick = useCallback(() => {
-    // 1. If live location is already detected, use it immediately
     if (liveLocationRef.current) {
       applySamplePlotAt(
         liveLocationRef.current.lng,
@@ -229,7 +231,6 @@ export default function PlotMapWorkspace({
       return;
     }
 
-    // 2. If focusLocation is active (from search or district selector), use it
     if (focusLocation) {
       applySamplePlotAt(
         focusLocation.lng,
@@ -239,42 +240,6 @@ export default function PlotMapWorkspace({
       return;
     }
 
-    // 3. Try resolving live location on-the-fly via browser GPS
-    if (typeof navigator !== "undefined" && navigator.geolocation) {
-      setGeoLocating(true);
-      setGeoNotice("Detecting live location for sample plot...");
-
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          setGeoLocating(false);
-          setGeoNotice(null);
-          const { latitude, longitude } = pos.coords;
-          const loc = { lat: latitude, lng: longitude, name: "Live Location" };
-          liveLocationRef.current = loc;
-          setLiveLocation(loc);
-          applySamplePlotAt(longitude, latitude, "Live Location");
-        },
-        (err) => {
-          setGeoLocating(false);
-          console.warn("Live GPS unavailable, using map center:", err.message);
-          let centerLng = 76.2999;
-          let centerLat = 9.9816;
-          const map = mapRef.current;
-          if (map) {
-            const c = map.getCenter();
-            if (c.lng >= 74 && c.lng <= 79 && c.lat >= 8 && c.lat <= 14) {
-              centerLng = c.lng;
-              centerLat = c.lat;
-            }
-          }
-          applySamplePlotAt(centerLng, centerLat, "Kerala Residential Plot");
-        },
-        { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 }
-      );
-      return;
-    }
-
-    // 4. Fallback to active map center
     let centerLng = 76.2999;
     let centerLat = 9.9816;
     const map = mapRef.current;
@@ -788,13 +753,16 @@ export default function PlotMapWorkspace({
     const line = turf.lineString(coordinates);
     const [minX, minY, maxX, maxY] = turf.bbox(line);
 
+    const isSmallViewport = typeof window !== "undefined" && window.innerWidth < 640;
     map.fitBounds(
       [
         [minX, minY],
         [maxX, maxY],
       ],
       {
-        padding: { top: 80, bottom: 90, left: 80, right: 80 },
+        padding: isSmallViewport
+          ? { top: 68, bottom: 112, left: 48, right: 64 }
+          : { top: 80, bottom: 90, left: 80, right: 80 },
         maxZoom: 19.5,
         duration: 900,
         pitch: 0,
@@ -1115,7 +1083,7 @@ export default function PlotMapWorkspace({
                 className="ml-2 px-2.5 py-1 rounded-xl bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 hover:bg-cyan-500 hover:text-black font-medium transition-all flex items-center gap-1 text-[11px]"
               >
                 <Sparkles className="w-3 h-3" />
-                <span>{liveLocation ? `Try Sample Plot at ${liveLocation.name}` : "Try Sample Plot (Live Location)"}</span>
+                <span>{liveLocation ? `Try Sample Plot at ${liveLocation.name}` : "Try Sample 10.5-Cent Plot"}</span>
               </button>
             </div>
           ) : !isClosed ? (

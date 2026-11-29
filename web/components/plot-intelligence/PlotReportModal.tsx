@@ -275,7 +275,7 @@ export default function PlotReportModal({
               <ShieldCheck className="w-4 h-4 text-copper" />
               <span>Certified S-ARC Architectural Portal</span>
             </div>
-            <div>https://s-arc.pages.dev/plot-intelligence</div>
+            <div>https://southernarchitecture.in/plot-my-land</div>
           </div>
         </div>
       </div>

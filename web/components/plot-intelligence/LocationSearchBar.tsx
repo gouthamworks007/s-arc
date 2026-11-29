@@ -193,36 +193,42 @@ export default function LocationSearchBar({
       </div>
 
       {/* Quick Kerala Hub Pills & Live Location */}
-      <div className="flex items-center gap-1.5 mt-2 overflow-x-auto pb-1 no-scrollbar text-[11px] font-sans">
-        <button
-          onClick={handleLocateMe}
-          disabled={locating}
-          className="px-2.5 py-1 rounded-lg bg-copper-subtle border border-copper/40 text-copper hover:bg-copper hover:text-white transition-all shrink-0 font-medium flex items-center gap-1 shadow-xs disabled:opacity-50"
-          title="Detect my location on the map"
-        >
-          {locating ? (
-            <Loader2 className="w-3 h-3 animate-spin text-copper" />
-          ) : (
-            <Navigation className="w-3 h-3" />
-          )}
-          <span>{locating ? "Locating..." : "Locate Me"}</span>
-        </button>
-
-        <span className="text-[10px] tracking-wider uppercase text-charcoal/40 font-semibold shrink-0 pl-1">
-          Districts:
-        </span>
-        {KERALA_DISTRICTS.map((dist) => (
+      <div className="relative mt-2">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 pr-8 no-scrollbar text-[11px] font-sans">
           <button
-            key={dist.name}
-            onClick={() => {
-              setQuery(dist.name);
-              onSelectLocation(dist.lat, dist.lng, `${dist.name} District, Kerala, India`);
-            }}
-            className="px-2.5 py-1 rounded-lg bg-white/90 backdrop-blur-sm border border-warm-border text-charcoal/70 hover:border-copper hover:text-copper transition-all shrink-0 font-medium"
+            onClick={handleLocateMe}
+            disabled={locating}
+            className="px-2.5 py-1 rounded-lg bg-copper-subtle border border-copper/40 text-copper hover:bg-copper hover:text-white transition-all shrink-0 font-medium flex items-center gap-1 shadow-xs disabled:opacity-50"
+            title="Detect my location on the map"
           >
-            {dist.name}
+            {locating ? (
+              <Loader2 className="w-3 h-3 animate-spin text-copper" />
+            ) : (
+              <Navigation className="w-3 h-3" />
+            )}
+            <span>{locating ? "Locating..." : "Locate Me"}</span>
           </button>
-        ))}
+
+          <span className="text-[10px] tracking-wider uppercase text-charcoal/40 font-semibold shrink-0 pl-1">
+            Districts:
+          </span>
+          {KERALA_DISTRICTS.map((dist) => (
+            <button
+              key={dist.name}
+              onClick={() => {
+                setQuery(dist.name);
+                onSelectLocation(dist.lat, dist.lng, `${dist.name} District, Kerala, India`);
+              }}
+              className="px-2.5 py-1 rounded-lg bg-white/90 backdrop-blur-sm border border-warm-border text-charcoal/70 hover:border-copper hover:text-copper transition-all shrink-0 font-medium"
+            >
+              {dist.name}
+            </button>
+          ))}
+        </div>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute right-0 top-0 bottom-1 w-10 bg-gradient-to-l from-warm-card via-warm-card/70 to-transparent md:hidden"
+        />
       </div>
 
       {/* Autocomplete Dropdown */}

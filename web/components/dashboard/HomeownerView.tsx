@@ -387,7 +387,7 @@ export default function HomeownerView() {
                 <span>Measure Land on Map</span>
               </Link>
               <Link
-                href="/plot-intelligence"
+                href="/plot-my-land"
                 className="px-4 py-2 rounded-xl bg-warm-grey hover:bg-stone-200 text-charcoal text-xs font-medium flex items-center gap-1.5 transition-all border border-warm-border"
               >
                 <Layers className="w-3.5 h-3.5 text-copper" />
@@ -441,7 +441,7 @@ export default function HomeownerView() {
                   Browse Feasible Plans
                 </Link>
                 <Link
-                  href="/plot-intelligence"
+                  href="/plot-my-land"
                   className="flex-1 md:flex-initial px-3.5 py-2 rounded-xl border border-warm-border hover:bg-warm-grey text-xs font-medium text-charcoal transition-all text-center"
                 >
                   Verify Setbacks on GIS

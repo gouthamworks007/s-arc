@@ -1,27 +1,17 @@
 import type { Metadata } from "next";
-import PlotMyLandPage from "../plot-my-land/page";
+import PlotMyLandClient from "../plot-my-land/PlotMyLandClient";
 
 export const metadata: Metadata = {
   title: "Plot My Land & KMBR Setback Analyzer | S-ARC Kerala",
   description:
     "Interactive satellite GIS plot boundary mapper for Kerala lands. Calculate Cent-to-SqFt conversions, road access widths, and KMBR 2019 mandatory setbacks automatically.",
-  keywords: [
-    "Kerala plot calculator",
-    "Cent to SqFt converter Kerala",
-    "KMBR 2019 setback rules",
-    "Plot boundary map Kerala",
-    "Land feasibility residential plan",
-    "Kerala building permit setbacks",
-    "Frontage and depth calculator",
-    "10 cent plot dimension Kerala",
-  ],
   alternates: {
-    canonical: "https://southernarchitecture.in/plot-intelligence",
+    canonical: "https://southernarchitecture.in/plot-my-land",
   },
   openGraph: {
     title: "Plot My Land & KMBR Setback Analyzer | S-ARC Kerala",
     description: "Map your plot boundary, calculate Cents to Sq.Ft, and check KMBR 2019 setback compliance instantly.",
-    url: "https://southernarchitecture.in/plot-intelligence",
+    url: "https://southernarchitecture.in/plot-my-land",
     siteName: "S-ARC — Southern Architecture",
     images: [
       {
@@ -62,7 +52,7 @@ const breadcrumbSchema = {
       "@type": "ListItem",
       "position": 2,
       "name": "Plot My Land & KMBR Analyzer",
-      "item": "https://southernarchitecture.in/plot-intelligence"
+      "item": "https://southernarchitecture.in/plot-my-land"
     }
   ]
 };
@@ -74,7 +64,7 @@ export default function PlotIntelligencePage() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }}
       />
-      <PlotMyLandPage />
+      <PlotMyLandClient />
     </>
   );
 }

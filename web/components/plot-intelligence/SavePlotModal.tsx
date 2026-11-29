@@ -95,13 +95,13 @@ export default function SavePlotModal({
             </p>
             <div className="pt-2 flex flex-col gap-2">
               <Link
-                href="/login?redirect=/plot-intelligence"
+                href="/login?redirect=/plot-my-land"
                 className="w-full py-3 rounded-xl bg-copper text-white text-xs font-sans font-medium hover:bg-copper-dark transition-colors block"
               >
                 Sign In to S-ARC
               </Link>
               <Link
-                href="/signup?redirect=/plot-intelligence"
+                href="/signup?redirect=/plot-my-land"
                 className="w-full py-2.5 rounded-xl border border-warm-border text-charcoal text-xs font-sans font-medium hover:bg-warm-grey transition-colors block"
               >
                 Create Free Account

@@ -394,6 +394,110 @@ function formatProjectRow(p: any) {
   };
 }
 
+interface WorkerGeocodeResult {
+  placeId: string;
+  name: string;
+  displayName: string;
+  lat: number;
+  lng: number;
+  type: string;
+}
+
+const GEOCODE_CACHE = new Map<string, { timestamp: number; data: WorkerGeocodeResult[] }>();
+const GEOCODE_CACHE_TTL_MS = 3_600_000;
+
+const PRESEEDED_KERALA_LOCATIONS: WorkerGeocodeResult[] = [
+  { placeId: "loc-ernakulam", name: "Ernakulam (Kochi)", displayName: "Ernakulam District, Kochi, Kerala, India", lat: 9.9816, lng: 76.2999, type: "city" },
+  { placeId: "loc-trivandrum", name: "Thiruvananthapuram (Trivandrum)", displayName: "Thiruvananthapuram District, Kerala, India", lat: 8.5241, lng: 76.9366, type: "city" },
+  { placeId: "loc-calicut", name: "Kozhikode (Calicut)", displayName: "Kozhikode District, Kerala, India", lat: 11.2588, lng: 75.7804, type: "city" },
+  { placeId: "loc-thrissur", name: "Thrissur", displayName: "Thrissur District, Kerala, India", lat: 10.5276, lng: 76.2144, type: "city" },
+  { placeId: "loc-kottayam", name: "Kottayam", displayName: "Kottayam District, Kerala, India", lat: 9.5916, lng: 76.5222, type: "city" },
+  { placeId: "loc-alappuzha", name: "Alappuzha (Alleppey)", displayName: "Alappuzha District, Kerala, India", lat: 9.4981, lng: 76.3388, type: "city" },
+  { placeId: "loc-kollam", name: "Kollam (Quilon)", displayName: "Kollam District, Kerala, India", lat: 8.8932, lng: 76.6141, type: "city" },
+  { placeId: "loc-palakkad", name: "Palakkad", displayName: "Palakkad District, Kerala, India", lat: 10.7867, lng: 76.6548, type: "city" },
+  { placeId: "loc-malappuram", name: "Malappuram", displayName: "Malappuram District, Kerala, India", lat: 11.0510, lng: 76.0711, type: "city" },
+  { placeId: "loc-kannur", name: "Kannur", displayName: "Kannur District, Kerala, India", lat: 11.8745, lng: 75.3704, type: "city" },
+  { placeId: "loc-kasaragod", name: "Kasaragod", displayName: "Kasaragod District, Kerala, India", lat: 12.4996, lng: 74.9869, type: "city" },
+  { placeId: "loc-wayanad", name: "Wayanad (Kalpetta)", displayName: "Wayanad District, Kalpetta, Kerala, India", lat: 11.6103, lng: 76.0827, type: "city" },
+  { placeId: "loc-idukki", name: "Idukki (Painavu)", displayName: "Idukki District, Kerala, India", lat: 9.8500, lng: 76.9667, type: "city" },
+  { placeId: "loc-pathanamthitta", name: "Pathanamthitta", displayName: "Pathanamthitta District, Kerala, India", lat: 9.2648, lng: 76.7870, type: "city" },
+  { placeId: "loc-aluva", name: "Aluva", displayName: "Aluva Municipality, Ernakulam District, Kerala", lat: 10.1076, lng: 76.3516, type: "city" },
+  { placeId: "loc-angamaly", name: "Angamaly", displayName: "Angamaly, Ernakulam District, Kerala", lat: 10.1960, lng: 76.3860, type: "city" },
+  { placeId: "loc-bengaluru", name: "Bengaluru", displayName: "Bengaluru, Karnataka, India", lat: 12.9716, lng: 77.5946, type: "city" },
+  { placeId: "loc-coimbatore", name: "Coimbatore", displayName: "Coimbatore, Tamil Nadu, India", lat: 11.0168, lng: 76.9558, type: "city" },
+];
+
+function computePlotGeometry(coords: [number, number][], roadSideIndex = 0) {
+  if (!Array.isArray(coords) || coords.length < 3) return null;
+  const clean: [number, number][] = [];
+  for (const pt of coords) {
+    if (!Array.isArray(pt) || pt.length < 2) return null;
+    const lng = Number(pt[0]);
+    const lat = Number(pt[1]);
+    if (!Number.isFinite(lng) || !Number.isFinite(lat) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      return null;
+    }
+    clean.push([lng, lat]);
+  }
+
+  const centerLng = clean.reduce((s, p) => s + p[0], 0) / clean.length;
+  const centerLat = clean.reduce((s, p) => s + p[1], 0) / clean.length;
+  const latRad = (centerLat * Math.PI) / 180;
+  const metersPerDegLat = 111132.92 - 559.82 * Math.cos(2 * latRad);
+  const metersPerDegLng = 111412.84 * Math.cos(latRad) - 93.5 * Math.cos(3 * latRad);
+
+  const projected = clean.map(([lng, lat]) => [
+    (lng - centerLng) * metersPerDegLng,
+    (lat - centerLat) * metersPerDegLat,
+  ]);
+
+  let area2 = 0;
+  let perimeterMeters = 0;
+  const edgeLengthsFt: number[] = [];
+  for (let i = 0; i < projected.length; i++) {
+    const [x1, y1] = projected[i];
+    const [x2, y2] = projected[(i + 1) % projected.length];
+    area2 += x1 * y2 - x2 * y1;
+    const segM = Math.hypot(x2 - x1, y2 - y1);
+    perimeterMeters += segM;
+    edgeLengthsFt.push(segM * 3.28084);
+  }
+
+  const areaSqMeters = Math.abs(area2) / 2;
+  if (areaSqMeters <= 0.1) return null;
+
+  const areaSqFt = areaSqMeters * 10.763910417;
+  const areaCents = areaSqFt / 435.6;
+  const perimeterFeet = perimeterMeters * 3.28084;
+  const safeRoadIdx = Math.max(0, Math.min(clean.length - 1, Math.floor(Number(roadSideIndex) || 0)));
+  const frontageFeet = edgeLengthsFt[safeRoadIdx] || edgeLengthsFt[0] || 0;
+  const depthFeet = frontageFeet > 0 ? areaSqFt / frontageFeet : 0;
+  const closedRing = [...clean, clean[0]];
+
+  return {
+    geojson: {
+      type: "Feature",
+      properties: {},
+      geometry: {
+        type: "Polygon",
+        coordinates: [closedRing],
+      },
+    },
+    areaSqMeters,
+    areaSqFt,
+    areaCents,
+    perimeterMeters,
+    perimeterFeet,
+    frontageFeet,
+    depthFeet,
+    aspectRatio: frontageFeet > 0 ? depthFeet / frontageFeet : 1,
+    roadFacingSegmentIndex: safeRoadIdx,
+    center: [centerLng, centerLat] as [number, number],
+    cornersCount: clean.length,
+    shapeCategory: clean.length === 4 ? "quadrilateral" : "irregular",
+  };
+}
+
 async function handleRequest(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
 
@@ -1102,17 +1206,340 @@ ${urls.map((u) => `  <url>
     }
 
     // -------------------------------------------------------------
-    // 7. GET /api/plots - Saved Plots from D1
+    // 7. GET/POST /api/plots + GET/DELETE /api/plots/:id - Saved Plots (Authenticated)
     // -------------------------------------------------------------
     if (url.pathname === "/api/plots" && (request.method === "GET" || request.method === "HEAD")) {
+      const user = await authenticateUser(request, env);
+      if (!user) {
+        return Response.json({ error: "Authentication required to view saved plots." }, { status: 401 });
+      }
       try {
-        const { results } = await env.DB.prepare(
-          "SELECT * FROM saved_plots ORDER BY created_at DESC"
-        ).all();
+        const sql =
+          user.role === "admin"
+            ? "SELECT * FROM saved_plots ORDER BY created_at DESC"
+            : "SELECT * FROM saved_plots WHERE user_id = ? ORDER BY created_at DESC";
+        const stmt = user.role === "admin" ? env.DB.prepare(sql) : env.DB.prepare(sql).bind(user.id);
+        const { results } = await stmt.all();
         return Response.json({ plots: results || [] }, { status: 200 });
       } catch (err: any) {
-        return Response.json({ plots: [], error: err.message }, { status: 200 });
+        return Response.json({ error: "Failed to fetch saved plots: " + err.message }, { status: 500 });
       }
+    }
+
+    if (url.pathname === "/api/plots" && request.method === "POST") {
+      const user = await authenticateUser(request, env);
+      if (!user) {
+        return Response.json({ error: "Sign in to save your measured plot to your account." }, { status: 401 });
+      }
+      try {
+        const body: any = await request.json().catch(() => ({}));
+        const { name, coordinates, roadSideIndex, locationName, userInputs } = body;
+        const geometry = computePlotGeometry(coordinates, roadSideIndex);
+        if (!geometry) {
+          return Response.json({ error: "At least 3 valid coordinate pairs forming a valid boundary are required." }, { status: 400 });
+        }
+        const plotId = `plot-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`;
+        const plotName = String(name || "My Kerala Property").trim().slice(0, 80);
+        const locName = String(locationName || "South India, Kerala").trim().slice(0, 120);
+        const geojsonString = JSON.stringify(geometry.geojson);
+        const metadataString = JSON.stringify({
+          userInputs: userInputs || {},
+          aspectRatio: geometry.aspectRatio,
+          shapeCategory: geometry.shapeCategory,
+          cornersCount: geometry.cornersCount,
+        });
+
+        await env.DB.prepare(
+          `INSERT INTO saved_plots (
+            id, user_id, name, geojson, area_cents, area_sqft, area_sqm,
+            perimeter_m, perimeter_ft, frontage_ft, depth_ft, road_side_index,
+            location_name, center_lat, center_lng, metadata
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).bind(
+          plotId,
+          user.id,
+          plotName,
+          geojsonString,
+          geometry.areaCents,
+          geometry.areaSqFt,
+          geometry.areaSqMeters,
+          geometry.perimeterMeters,
+          geometry.perimeterFeet,
+          geometry.frontageFeet,
+          geometry.depthFeet,
+          geometry.roadFacingSegmentIndex,
+          locName,
+          geometry.center[1],
+          geometry.center[0],
+          metadataString
+        ).run();
+
+        return Response.json(
+          {
+            success: true,
+            plot: {
+              id: plotId,
+              user_id: user.id,
+              name: plotName,
+              geojson: geometry.geojson,
+              area_cents: geometry.areaCents,
+              area_sqft: geometry.areaSqFt,
+              area_sqm: geometry.areaSqMeters,
+              perimeter_m: geometry.perimeterMeters,
+              perimeter_ft: geometry.perimeterFeet,
+              frontage_ft: geometry.frontageFeet,
+              depth_ft: geometry.depthFeet,
+              road_side_index: geometry.roadFacingSegmentIndex,
+              location_name: locName,
+              center_lat: geometry.center[1],
+              center_lng: geometry.center[0],
+              created_at: new Date().toISOString(),
+            },
+          },
+          { status: 201 }
+        );
+      } catch (err: any) {
+        return Response.json({ error: "Failed to save plot record: " + err.message }, { status: 500 });
+      }
+    }
+
+    if (url.pathname.startsWith("/api/plots/")) {
+      const plotId = decodeURIComponent(url.pathname.replace("/api/plots/", ""));
+      const user = await authenticateUser(request, env);
+      if (!user) {
+        return Response.json({ error: "Authentication required." }, { status: 401 });
+      }
+
+      if (request.method === "GET" || request.method === "HEAD") {
+        try {
+          const plot = await env.DB.prepare("SELECT * FROM saved_plots WHERE id = ? LIMIT 1").bind(plotId).first<any>();
+          if (!plot) {
+            return Response.json({ error: "Plot record not found." }, { status: 404 });
+          }
+          if (user.role !== "admin" && plot.user_id !== user.id) {
+            return Response.json({ error: "Forbidden: You cannot access another user's plot." }, { status: 403 });
+          }
+          return Response.json({ plot }, { status: 200 });
+        } catch (err: any) {
+          return Response.json({ error: "Failed to fetch plot record: " + err.message }, { status: 500 });
+        }
+      }
+
+      if (request.method === "DELETE") {
+        try {
+          const plot = await env.DB.prepare("SELECT id, user_id FROM saved_plots WHERE id = ? LIMIT 1").bind(plotId).first<any>();
+          if (!plot) {
+            return Response.json({ error: "Plot record not found." }, { status: 404 });
+          }
+          if (user.role !== "admin" && plot.user_id !== user.id) {
+            return Response.json({ error: "Forbidden: You cannot delete another user's plot." }, { status: 403 });
+          }
+          await env.DB.prepare("DELETE FROM saved_plots WHERE id = ?").bind(plotId).run();
+          return Response.json({ success: true, message: "Plot deleted successfully." }, { status: 200 });
+        } catch (err: any) {
+          return Response.json({ error: "Failed to delete plot record: " + err.message }, { status: 500 });
+        }
+      }
+    }
+
+    // -------------------------------------------------------------
+    // 7b. GET /api/geocode & GET /api/geolocation - Place Search & Reverse Geocode
+    // -------------------------------------------------------------
+    if (url.pathname === "/api/geocode" && (request.method === "GET" || request.method === "HEAD")) {
+      const latParam = url.searchParams.get("lat");
+      const lngParam = url.searchParams.get("lng");
+
+      if (latParam && lngParam) {
+        const lat = parseFloat(latParam);
+        const lng = parseFloat(lngParam);
+        if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
+          for (const loc of PRESEEDED_KERALA_LOCATIONS) {
+            if (Math.abs(loc.lat - lat) < 0.015 && Math.abs(loc.lng - lng) < 0.015) {
+              return Response.json({ success: true, name: loc.name, displayName: loc.displayName, lat, lng }, { status: 200 });
+            }
+          }
+
+          try {
+            const revUrl = `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json&addressdetails=1`;
+            const res = await fetch(revUrl, {
+              headers: {
+                "User-Agent": "S-ARC-SouthernArchitecture-Platform/1.0 (contact@southernarchitecture.in)",
+                Accept: "application/json",
+              },
+            });
+            if (res.ok) {
+              const data: any = await res.json();
+              const addr = data.address || {};
+              const locality =
+                addr.suburb ||
+                addr.neighbourhood ||
+                addr.village ||
+                addr.town ||
+                addr.city ||
+                addr.county ||
+                "Kerala Property";
+              const district = addr.county || addr.state_district || "";
+              const state = addr.state || "Kerala";
+              const name = district && locality !== district ? `${locality}, ${district}` : `${locality}, ${state}`;
+              const displayName = data.display_name || name;
+              return Response.json({ success: true, name, displayName, lat, lng }, { status: 200 });
+            }
+          } catch (_) {}
+
+          return Response.json(
+            {
+              success: true,
+              name: `Plot Location (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
+              displayName: `Coordinates: ${lat.toFixed(5)}, ${lng.toFixed(5)} (Kerala, India)`,
+              lat,
+              lng,
+            },
+            { status: 200 }
+          );
+        }
+      }
+
+      const q = (url.searchParams.get("q") || "").trim();
+      if (!q) {
+        return Response.json({ results: PRESEEDED_KERALA_LOCATIONS.slice(0, 5) }, { status: 200 });
+      }
+
+      const coordMatch = q.match(/^\s*([+-]?\d+(?:\.\d+)?)\s*[, ]\s*([+-]?\d+(?:\.\d+)?)\s*$/);
+      if (coordMatch) {
+        const lat = parseFloat(coordMatch[1]);
+        const lng = parseFloat(coordMatch[2]);
+        if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+          return Response.json(
+            {
+              results: [
+                {
+                  placeId: `coord-${lat}-${lng}`,
+                  name: `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
+                  displayName: `Direct Coordinates: Lat ${lat.toFixed(5)}, Lng ${lng.toFixed(5)}`,
+                  lat,
+                  lng,
+                  type: "coordinate",
+                },
+              ],
+            },
+            { status: 200 }
+          );
+        }
+      }
+
+      const cacheKey = q.toLowerCase();
+      const cached = GEOCODE_CACHE.get(cacheKey);
+      if (cached && Date.now() - cached.timestamp < GEOCODE_CACHE_TTL_MS) {
+        return Response.json({ results: cached.data }, { status: 200 });
+      }
+
+      const preseededMatches = PRESEEDED_KERALA_LOCATIONS.filter((loc) => {
+        const locName = loc.name.toLowerCase();
+        const locDisplay = loc.displayName.toLowerCase();
+        return locName.includes(cacheKey) || locDisplay.includes(cacheKey);
+      });
+
+      try {
+        const nominatimUrl = new URL("https://nominatim.openstreetmap.org/search");
+        nominatimUrl.searchParams.set("q", q);
+        nominatimUrl.searchParams.set("format", "json");
+        nominatimUrl.searchParams.set("addressdetails", "1");
+        nominatimUrl.searchParams.set("limit", "6");
+        nominatimUrl.searchParams.set("countrycodes", "in");
+        nominatimUrl.searchParams.set("viewbox", "74.0,7.5,81.0,14.5");
+        nominatimUrl.searchParams.set("bounded", "0");
+
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 3500);
+        const res = await fetch(nominatimUrl.toString(), {
+          headers: {
+            "User-Agent": "S-ARC-SouthernArchitecture-Platform/1.0 (contact@southernarchitecture.in)",
+            Accept: "application/json",
+          },
+          signal: controller.signal,
+        });
+        clearTimeout(timeoutId);
+
+        if (res.ok) {
+          const data: any[] = await res.json();
+          const results: WorkerGeocodeResult[] = (data || []).map((item: any) => ({
+            placeId: String(item.place_id),
+            name: item.name || String(item.display_name || "").split(",")[0],
+            displayName: item.display_name,
+            lat: parseFloat(item.lat),
+            lng: parseFloat(item.lon),
+            type: item.type || "locality",
+          }));
+
+          const merged = [...preseededMatches];
+          for (const r of results) {
+            if (!merged.some((m) => Math.abs(m.lat - r.lat) < 0.005 && Math.abs(m.lng - r.lng) < 0.005)) {
+              merged.push(r);
+            }
+          }
+          GEOCODE_CACHE.set(cacheKey, { timestamp: Date.now(), data: merged });
+          return Response.json({ results: merged }, { status: 200 });
+        }
+      } catch (_) {}
+
+      return Response.json({ results: preseededMatches }, { status: 200 });
+    }
+
+    if (url.pathname === "/api/geolocation" && (request.method === "GET" || request.method === "HEAD")) {
+      const cfLat = (request as any).cf?.latitude ?? request.headers.get("cf-iplatitude");
+      const cfLng = (request as any).cf?.longitude ?? request.headers.get("cf-iplongitude");
+      const cfCity = (request as any).cf?.city ?? request.headers.get("cf-ipcity");
+      const cfRegion = (request as any).cf?.region ?? request.headers.get("cf-region");
+
+      if (cfLat && cfLng) {
+        const lat = parseFloat(String(cfLat));
+        const lng = parseFloat(String(cfLng));
+        if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
+          return Response.json(
+            {
+              latitude: lat,
+              longitude: lng,
+              city: cfCity || "Your Location",
+              region: cfRegion || "South India",
+              source: "cloudflare-edge",
+            },
+            { status: 200 }
+          );
+        }
+      }
+
+      const clientIp = request.headers.get("cf-connecting-ip") || "";
+      if (clientIp) {
+        try {
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 2000);
+          const res = await fetch(`https://ipapi.co/${clientIp}/json/`, {
+            signal: controller.signal,
+            headers: { "User-Agent": "S-ARC-GIS/1.0" },
+          });
+          clearTimeout(timeoutId);
+          if (res.ok) {
+            const data: any = await res.json();
+            if (data?.latitude && data?.longitude && !data.error) {
+              return Response.json(
+                {
+                  latitude: data.latitude,
+                  longitude: data.longitude,
+                  city: data.city || "Kerala",
+                  region: data.region || "South India",
+                  source: "ip-geocoding",
+                },
+                { status: 200 }
+              );
+            }
+          }
+        } catch (_) {}
+      }
+
+      return Response.json(
+        { latitude: 9.9816, longitude: 76.2999, city: "Ernakulam", region: "Kerala", source: "default-regional" },
+        { status: 200 }
+      );
     }
 
     // -------------------------------------------------------------

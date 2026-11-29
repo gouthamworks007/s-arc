@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import { ArchitecturalProject, ClientInquiry, StudioProfile } from "./types";
 import { FEATURED_PROJECTS } from "./data";
+import { useAuth } from "./authContext";
 
 const STORAGE_KEY_PROJECTS = "sarc_custom_projects_v1";
 const STORAGE_KEY_PROFILE = "sarc_studio_profile_v1";
@@ -171,6 +172,7 @@ export function normalizeProject(p: any): ArchitecturalProject {
 }
 
 export function ProjectsProvider({ children }: { children: React.ReactNode }) {
+  const { isLoggedIn } = useAuth();
   const [projects, setProjects] = useState<ArchitecturalProject[]>(INITIAL_ENRICHED_PROJECTS);
   const [profile, setProfile] = useState<StudioProfile>(DEFAULT_PROFILE);
   const [inquiries, setInquiries] = useState<ClientInquiry[]>(DEFAULT_INQUIRIES);
@@ -241,8 +243,13 @@ export function ProjectsProvider({ children }: { children: React.ReactNode }) {
     }
 
     refreshProjects();
-    refreshInquiries();
-  }, [refreshProjects, refreshInquiries]);
+  }, [refreshProjects]);
+
+  useEffect(() => {
+    if (isLoggedIn) {
+      refreshInquiries();
+    }
+  }, [isLoggedIn, refreshInquiries]);
 
   // Save projects to localStorage whenever changed
   const saveProjects = (newProjects: ArchitecturalProject[]) => {
