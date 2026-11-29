@@ -63,9 +63,9 @@ export default function Navbar({ onOpenSellerModal, onOpenSearch }: NavbarProps)
           : "bg-white/90 backdrop-blur-sm border-b border-warm-border/40 py-4"
       }`}
     >
-      <div className="max-w-7xl mx-auto px-4 sm:px-8 flex items-center justify-between">
+      <div className="max-w-7xl mx-auto px-4 sm:px-8 flex items-center justify-between gap-4">
         {/* Brand Logo */}
-        <Link href="/" className="flex items-center group">
+        <Link href="/" className="flex items-center group shrink-0">
           <div className="relative h-9 w-[124px] sm:h-10 sm:w-[138px] flex items-center">
             <Image
               src="/logo.png"
@@ -78,7 +78,7 @@ export default function Navbar({ onOpenSellerModal, onOpenSearch }: NavbarProps)
         </Link>
 
         {/* Center Navigation Links with Active State */}
-        <nav className="hidden md:flex items-center space-x-7 text-[13px] tracking-wide font-medium font-sans">
+        <nav className="hidden lg:flex items-center space-x-6 xl:space-x-7 text-[13px] tracking-wide font-medium font-sans whitespace-nowrap">
           {navLinks.map((link) => (
             <Link
               key={link.name}
@@ -98,7 +98,7 @@ export default function Navbar({ onOpenSellerModal, onOpenSearch }: NavbarProps)
         </nav>
 
         {/* Right Actions */}
-        <div className="hidden md:flex items-center space-x-5 text-[13px] font-sans">
+        <div className="hidden lg:flex items-center space-x-4 xl:space-x-5 text-[13px] font-sans shrink-0">
           <button
             onClick={onOpenSearch}
             aria-label="Search designs"
@@ -192,7 +192,7 @@ export default function Navbar({ onOpenSellerModal, onOpenSearch }: NavbarProps)
         </div>
 
         {/* Mobile quick actions (Jakob's Law: Search + Menu in top bar, core tabs in bottom bar) */}
-        <div className="md:hidden flex items-center gap-1">
+        <div className="lg:hidden flex items-center gap-1">
           {onOpenSearch && (
             <button
               onClick={onOpenSearch}
@@ -222,7 +222,7 @@ export default function Navbar({ onOpenSellerModal, onOpenSearch }: NavbarProps)
           role="dialog"
           aria-modal="true"
           aria-label="Mobile Navigation Menu"
-          className="md:hidden bg-white/95 backdrop-blur-xl border-b border-warm-border px-6 py-6 shadow-2xl animate-fadeIn font-sans rounded-b-3xl max-h-[85vh] overflow-y-auto"
+          className="lg:hidden bg-white/95 backdrop-blur-xl border-b border-warm-border px-6 py-6 shadow-2xl animate-fadeIn font-sans rounded-b-3xl max-h-[85vh] overflow-y-auto"
         >
           <div className="flex flex-col space-y-4 text-sm font-medium text-charcoal">
             {navLinks.map((link) => (

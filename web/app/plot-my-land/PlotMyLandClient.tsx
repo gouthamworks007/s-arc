@@ -349,7 +349,11 @@ export default function PlotMyLandClient() {
                 {activeView === "workspace" ? (
                   <>
                     <Sparkles className="w-4 h-4 text-copper" />
-                    <span>View Recommended Plans ({compatiblePlansCount})</span>
+                    <span>
+                      {compatiblePlansCount > 0
+                        ? `View Recommended Plans (${compatiblePlansCount})`
+                        : "Explore Adaptable Plans"}
+                    </span>
                   </>
                 ) : (
                   <>
@@ -384,6 +388,7 @@ export default function PlotMyLandClient() {
                   roadFacingIndex={roadFacingIndex}
                   onRoadFacingIndexChange={setRoadFacingIndex}
                   analysis={analysis}
+                  selectedUnit={selectedUnit}
                   focusLocation={focusLocation}
                   onLocationDetected={(name, displayName, lat, lng) => {
                     setLocationName(displayName || name);

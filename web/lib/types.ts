@@ -237,6 +237,7 @@ export interface PlotAnalysisData {
   segments: BoundarySegment[];
   corners: PlotCornerPoint[];
   roadFacingSegmentIndex: number;
+  roadFacingDirection?: string;
   frontageFeet: number;
   depthFeet: number;
   aspectRatio: number; // frontage to depth ratio

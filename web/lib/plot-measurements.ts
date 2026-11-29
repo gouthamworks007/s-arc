@@ -198,6 +198,7 @@ export function analyzePlotBoundary(
 
   const roadSegment = segments[safeRoadIdx];
   const frontageFeet = roadSegment ? roadSegment.lengthFeet : Math.sqrt(areaSqFt);
+  const roadFacingDirection = getRoadFacingDirection(coordinates, centerPoint, safeRoadIdx);
 
   // Depth approximation: based on average perpendicular dimension or Area / Frontage
   let depthFeet = frontageFeet > 0 ? areaSqFt / frontageFeet : Math.sqrt(areaSqFt);
@@ -240,6 +241,7 @@ export function analyzePlotBoundary(
     segments,
     corners,
     roadFacingSegmentIndex: safeRoadIdx,
+    roadFacingDirection,
     frontageFeet,
     depthFeet,
     aspectRatio,
@@ -357,6 +359,152 @@ export function getCoordinatesCenter(
     lng: (minLng + maxLng) / 2,
     lat: (minLat + maxLat) / 2,
   };
+}
+
+/**
+ * Computes the 8-point compass facing direction of a road-facing boundary edge
+ * pointing outward from the plot centroid.
+ */
+export function getRoadFacingDirection(
+  coords: [number, number][],
+  center: [number, number],
+  roadSegmentIndex: number
+): string {
+  if (coords.length < 2) return "North";
+  const i = ((roadSegmentIndex % coords.length) + coords.length) % coords.length;
+  const p1 = coords[i];
+  const p2 = coords[(i + 1) % coords.length];
+  const midLng = (p1[0] + p2[0]) / 2;
+  const midLat = (p1[1] + p2[1]) / 2;
+  const cosLat = Math.cos((center[1] * Math.PI) / 180);
+  const dx = (midLng - center[0]) * cosLat;
+  const dy = midLat - center[1];
+  const angleDeg = ((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360;
+  const dirs = [
+    "North",
+    "North-East",
+    "East",
+    "South-East",
+    "South",
+    "South-West",
+    "West",
+    "North-West",
+  ];
+  return dirs[Math.round(angleDeg / 45) % 8];
+}
+
+/**
+ * Generates an orthogonal plot rectangle around [centerLng, centerLat] from exact width & depth in feet.
+ */
+export function generateRectPlotByFeet(
+  centerLng: number,
+  centerLat: number,
+  widthFt: number,
+  depthFt: number
+): [number, number][] {
+  const safeWidthM = Math.max(10, widthFt) / FEET_PER_METER;
+  const safeDepthM = Math.max(10, depthFt) / FEET_PER_METER;
+  const halfLat = safeDepthM / 2 / 111320;
+  const halfLng = safeWidthM / 2 / (111320 * Math.cos((centerLat * Math.PI) / 180));
+  return [
+    [Number((centerLng - halfLng).toFixed(6)), Number((centerLat + halfLat).toFixed(6))],
+    [Number((centerLng + halfLng).toFixed(6)), Number((centerLat + halfLat).toFixed(6))],
+    [Number((centerLng + halfLng).toFixed(6)), Number((centerLat - halfLat).toFixed(6))],
+    [Number((centerLng - halfLng).toFixed(6)), Number((centerLat - halfLat).toFixed(6))],
+  ];
+}
+
+/**
+ * Clips the plot polygon inward by KMBR setbacks (Front 3.0m on road edge,
+ * Rear 1.5m on opposite edge, Sides 1.1m) and returns inner buildable coordinates.
+ */
+export function getBuildableEnvelopePolygon(
+  coords: [number, number][],
+  roadFacingIndex: number,
+  frontSetbackM = 3.0,
+  rearSetbackM = 1.5,
+  sideSetbackM = 1.1
+): [number, number][] | null {
+  if (!coords || coords.length < 3) return null;
+
+  const center = getCoordinatesCenter(coords);
+  if (!center) return null;
+
+  const mPerDegLat = 111320;
+  const mPerDegLng = 111320 * Math.cos((center.lat * Math.PI) / 180);
+
+  let pts: [number, number][] = coords.map(([lng, lat]) => [
+    (lng - center.lng) * mPerDegLng,
+    (lat - center.lat) * mPerDegLat,
+  ]);
+
+  // Signed shoelace area (positive = CCW)
+  let signedArea = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [x1, y1] = pts[i];
+    const [x2, y2] = pts[(i + 1) % pts.length];
+    signedArea += x1 * y2 - x2 * y1;
+  }
+  const isCCW = signedArea >= 0;
+
+  // Outward unit normal for edge i
+  const edgeNormal = (i: number): [number, number] => {
+    const [x1, y1] = pts[i];
+    const [x2, y2] = pts[(i + 1) % pts.length];
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy) || 1;
+    // For CCW polygon interior is left (-dy, dx), so outward normal is (dy, -dx)
+    return isCCW ? [dy / len, -dx / len] : [-dy / len, dx / len];
+  };
+
+  const safeRoadIdx = ((roadFacingIndex % pts.length) + pts.length) % pts.length;
+  const roadN = edgeNormal(safeRoadIdx);
+
+  let poly: [number, number][] = [...pts];
+
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    const n = edgeNormal(i);
+    const dot = n[0] * roadN[0] + n[1] * roadN[1];
+    const setback = i === safeRoadIdx ? frontSetbackM : dot < -0.55 ? rearSetbackM : sideSetbackM;
+
+    // Half-plane inward: (p - a) . (-n) >= setback  <=>  (p - a) . n <= -setback
+    const inHalfPlane = (p: [number, number]) => (p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1] <= -setback;
+    const intersect = (p1: [number, number], p2: [number, number]): [number, number] => {
+      const d1 = (p1[0] - a[0]) * n[0] + (p1[1] - a[1]) * n[1] + setback;
+      const d2 = (p2[0] - a[0]) * n[0] + (p2[1] - a[1]) * n[1] + setback;
+      const denom = d1 - d2;
+      const t = Math.abs(denom) < 1e-9 ? 0.5 : d1 / denom;
+      return [p1[0] + t * (p2[0] - p1[0]), p1[1] + t * (p2[1] - p1[1])];
+    };
+
+    const clipped: [number, number][] = [];
+    for (let j = 0; j < poly.length; j++) {
+      const curr = poly[j];
+      const prev = poly[(j + poly.length - 1) % poly.length];
+      const currIn = inHalfPlane(curr);
+      const prevIn = inHalfPlane(prev);
+      if (currIn) {
+        if (!prevIn) clipped.push(intersect(prev, curr));
+        clipped.push(curr);
+      } else if (prevIn) {
+        clipped.push(intersect(prev, curr));
+      }
+    }
+    poly = clipped;
+    if (poly.length < 3) return null;
+  }
+
+  let clipArea = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const [x1, y1] = poly[i];
+    const [x2, y2] = poly[(i + 1) % poly.length];
+    clipArea += x1 * y2 - x2 * y1;
+  }
+  if (Math.abs(clipArea) / 2 < 4) return null;
+
+  return poly.map(([x, y]) => [center.lng + x / mPerDegLng, center.lat + y / mPerDegLat]);
 }
 
 

@@ -16,11 +16,14 @@ import {
   Locate,
   Crosshair,
   Undo2,
+  Redo2,
   Trash2,
   Check,
   Pencil,
   Sparkles,
   MapPin,
+  Ruler,
+  ShieldCheck,
 } from "lucide-react";
 import {
   buildMapStyle,
@@ -30,9 +33,12 @@ import {
 import {
   validatePolygonCoordinates,
   generateSampleKeralaPlot,
+  generateRectPlotByFeet,
+  getBuildableEnvelopePolygon,
   getCoordinatesCenter,
+  formatArea,
 } from "@/lib/plot-measurements";
-import { PlotAnalysisData } from "@/lib/types";
+import { KeralaLandUnit, PlotAnalysisData } from "@/lib/types";
 
 // Configure MapLibre Web Worker to use the local bundle in /public
 if (typeof window !== "undefined") {
@@ -53,6 +59,7 @@ interface PlotMapWorkspaceProps {
   roadFacingIndex: number;
   onRoadFacingIndexChange: (idx: number) => void;
   analysis: PlotAnalysisData | null;
+  selectedUnit?: KeralaLandUnit;
   focusLocation?: {
     lat: number;
     lng: number;
@@ -74,6 +81,7 @@ export default function PlotMapWorkspace({
   roadFacingIndex,
   onRoadFacingIndexChange,
   analysis,
+  selectedUnit = "cent",
   focusLocation,
   onLocationDetected,
   onLoadSamplePlot,
@@ -82,11 +90,15 @@ export default function PlotMapWorkspace({
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
 
-  // Drawing state
+  // Drawing & Tool state
   const [isDrawing, setIsDrawing] = useState(true);
   const [isClosed, setIsClosed] = useState(isClosedProp ?? false);
   const [isNearStartPoint, setIsNearStartPoint] = useState(false);
   const [liveDistanceFt, setLiveDistanceFt] = useState<number | null>(null);
+  const [showKmbrEnvelope, setShowKmbrEnvelope] = useState(true);
+  const [showSizePopover, setShowSizePopover] = useState(false);
+  const [customWidthFt, setCustomWidthFt] = useState("45");
+  const [customDepthFt, setCustomDepthFt] = useState("55");
 
   // Sync external isClosed state
   useEffect(() => {
@@ -159,6 +171,19 @@ export default function PlotMapWorkspace({
       if (prevCoords.length < 3) {
         setIsClosed(false);
         onIsClosedChange?.(false);
+      }
+    }
+  };
+
+  const handleRedo = () => {
+    if (historyIdx < history.length - 1) {
+      const nextIdx = historyIdx + 1;
+      setHistoryIdx(nextIdx);
+      const nextCoords = history[nextIdx] || [];
+      onCoordinatesChange(nextCoords);
+      if (nextCoords.length >= 3) {
+        setIsClosed(true);
+        onIsClosedChange?.(true);
       }
     }
   };
@@ -374,6 +399,36 @@ export default function PlotMapWorkspace({
         });
       }
 
+      // KMBR Buildable Setback Envelope Source & Layers
+      if (!map.getSource("kmbr-envelope-source")) {
+        map.addSource("kmbr-envelope-source", {
+          type: "geojson",
+          data: { type: "FeatureCollection", features: [] },
+        });
+
+        map.addLayer({
+          id: "kmbr-envelope-fill",
+          type: "fill",
+          source: "kmbr-envelope-source",
+          paint: {
+            "fill-color": "#10b981",
+            "fill-opacity": 0.22,
+          },
+        });
+
+        map.addLayer({
+          id: "kmbr-envelope-stroke",
+          type: "line",
+          source: "kmbr-envelope-source",
+          paint: {
+            "line-color": "#34d399",
+            "line-width": 2,
+            "line-dasharray": [2, 2],
+            "line-opacity": 0.9,
+          },
+        });
+      }
+
       // Rubberband Guide Line
       if (!map.getSource("rubberband-source")) {
         map.addSource("rubberband-source", {
@@ -433,56 +488,71 @@ export default function PlotMapWorkspace({
     };
   }, []);
 
+  // Builds polygon + segment GeoJSON features for both initial render and 60fps vertex dragging
+  const syncPolygonSources = useCallback(
+    (map: MapLibreMap, coords: [number, number][]) => {
+      const source = map.getSource("plot-polygon-source") as GeoJSONSource | undefined;
+      if (source) {
+        const features: GeoJSON.Feature[] = [];
+        if (coords.length >= 3 && isClosed) {
+          features.push({
+            type: "Feature",
+            properties: { type: "plot-fill" },
+            geometry: { type: "Polygon", coordinates: [[...coords, coords[0]]] },
+          });
+          for (let i = 0; i < coords.length; i++) {
+            const nextIdx = (i + 1) % coords.length;
+            features.push({
+              type: "Feature",
+              properties: { type: "segment", index: i, isRoad: i === roadFacingIndex },
+              geometry: { type: "LineString", coordinates: [coords[i], coords[nextIdx]] },
+            });
+          }
+        } else if (coords.length >= 2) {
+          for (let i = 0; i < coords.length - 1; i++) {
+            features.push({
+              type: "Feature",
+              properties: { type: "segment", index: i, isRoad: false },
+              geometry: { type: "LineString", coordinates: [coords[i], coords[i + 1]] },
+            });
+          }
+        }
+        source.setData({ type: "FeatureCollection", features });
+      }
+
+      const kmbrSource = map.getSource("kmbr-envelope-source") as GeoJSONSource | undefined;
+      if (kmbrSource) {
+        if (isClosed && showKmbrEnvelope && coords.length >= 3) {
+          const envelope = getBuildableEnvelopePolygon(coords, roadFacingIndex);
+          if (envelope && envelope.length >= 3) {
+            kmbrSource.setData({
+              type: "FeatureCollection",
+              features: [
+                {
+                  type: "Feature",
+                  properties: { type: "kmbr-envelope" },
+                  geometry: { type: "Polygon", coordinates: [[...envelope, envelope[0]]] },
+                },
+              ],
+            });
+          } else {
+            kmbrSource.setData({ type: "FeatureCollection", features: [] });
+          }
+        } else {
+          kmbrSource.setData({ type: "FeatureCollection", features: [] });
+        }
+      }
+    },
+    [isClosed, roadFacingIndex, showKmbrEnvelope]
+  );
+
   // 2. Render Geometry & Draggable Corner Markers
   const updateMapLayers = useCallback(
     (coords: [number, number][]) => {
       const map = mapRef.current;
-      if (!map) return;
+      if (!map || !map.getSource("plot-polygon-source")) return;
 
-      const source = map.getSource("plot-polygon-source") as GeoJSONSource;
-      if (!source) return;
-
-      const features: any[] = [];
-
-      if (coords.length >= 3 && isClosed) {
-        const closedRing = [...coords, coords[0]];
-        features.push({
-          type: "Feature",
-          properties: { type: "plot-fill" },
-          geometry: { type: "Polygon", coordinates: [closedRing] },
-        });
-
-        // Fully closed boundary lines with road frontage identification
-        for (let i = 0; i < coords.length; i++) {
-          const nextIdx = (i + 1) % coords.length;
-          features.push({
-            type: "Feature",
-            properties: {
-              type: "segment",
-              index: i,
-              isRoad: i === roadFacingIndex,
-            },
-            geometry: {
-              type: "LineString",
-              coordinates: [coords[i], coords[nextIdx]],
-            },
-          });
-        }
-      } else if (coords.length >= 2) {
-        // Open polyline path while actively placing corners (unlimited corners: 3, 4, 5, 10, 20+)
-        for (let i = 0; i < coords.length - 1; i++) {
-          features.push({
-            type: "Feature",
-            properties: { type: "segment", index: i, isRoad: false },
-            geometry: {
-              type: "LineString",
-              coordinates: [coords[i], coords[i + 1]],
-            },
-          });
-        }
-      }
-
-      source.setData({ type: "FeatureCollection", features });
+      syncPolygonSources(map, coords);
 
       // Clean existing markers
       cornerMarkersRef.current.forEach((m) => m.remove());
@@ -495,24 +565,27 @@ export default function PlotMapWorkspace({
         centerMarkerRef.current = null;
       }
 
-      // Add Corner Pins (ALWAYS draggable for effortless adjustments)
+      const dragCoords = coords.map((c) => [...c] as [number, number]);
+
+      // Add Corner Pins (keep root element free of `relative`/`transform` so MapLibre keeps exact vertex anchoring)
       coords.forEach((coord, i) => {
         const isStart = i === 0;
+        const canRemove = isClosed && coords.length > 3;
         const el = document.createElement("div");
-        el.className = "group relative cursor-move select-none";
+        el.className = "cursor-move select-none";
 
         el.innerHTML = `
-          <div class="relative flex items-center justify-center">
+          <div class="group relative w-6 h-6 flex items-center justify-center">
             ${
               isStart && !isClosed && coords.length >= 3
-                ? `<div class="absolute w-8 h-8 rounded-full bg-cyan-400/40 animate-ping"></div>`
+                ? `<div class="absolute w-8 h-8 rounded-full bg-cyan-400/40 animate-ping pointer-events-none"></div>`
                 : ""
             }
-            <div class="w-6 h-6 rounded-full bg-charcoal text-cyan-300 font-mono text-[10px] font-bold flex items-center justify-center border-2 border-white shadow-xl hover:scale-125 hover:bg-cyan-500 hover:text-black transition-all">
+            <div class="w-6 h-6 rounded-full bg-charcoal text-cyan-300 font-mono text-[10px] font-bold flex items-center justify-center border-2 border-white shadow-xl group-hover:scale-125 group-hover:bg-cyan-500 group-hover:text-black transition-all">
               ${i + 1}
             </div>
-            <div class="absolute -bottom-5 opacity-0 group-hover:opacity-100 transition-opacity bg-black/85 text-white font-mono text-[9px] px-1.5 py-0.5 rounded shadow pointer-events-none whitespace-nowrap z-20">
-              Corner ${i + 1} (Drag to adjust)
+            <div class="absolute -bottom-6 opacity-0 group-hover:opacity-100 transition-opacity bg-black/90 text-white font-mono text-[9px] px-1.5 py-0.5 rounded shadow pointer-events-none whitespace-nowrap z-30">
+              Corner ${i + 1} • Drag${canRemove ? " • Right-click remove" : ""}
             </div>
           </div>
         `;
@@ -520,15 +593,50 @@ export default function PlotMapWorkspace({
         const marker = new Marker({
           element: el,
           draggable: true,
+          anchor: "center",
         })
           .setLngLat(coord)
           .addTo(map);
+
+        marker.on("drag", () => {
+          const newPos = marker.getLngLat();
+          dragCoords[i] = [newPos.lng, newPos.lat];
+          syncPolygonSources(map, dragCoords);
+          // Live update adjacent side badges & lengths while dragging
+          const segs = segmentMarkersRef.current;
+          const totalSegs = isClosed ? dragCoords.length : dragCoords.length - 1;
+          for (let s = 0; s < totalSegs; s++) {
+            const p1 = dragCoords[s];
+            const p2 = dragCoords[(s + 1) % dragCoords.length];
+            const mLng = (p1[0] + p2[0]) / 2;
+            const mLat = (p1[1] + p2[1]) / 2;
+            const distFt = turf.distance(turf.point(p1), turf.point(p2), { units: "kilometers" }) * 3280.84;
+            const segMarker = segs[s];
+            if (segMarker) {
+              segMarker.setLngLat([mLng, mLat]);
+              const lenSpan = segMarker.getElement().querySelector("[data-seg-length]");
+              if (lenSpan) lenSpan.textContent = `${distFt.toFixed(1)} ft`;
+            }
+          }
+        });
 
         marker.on("dragend", () => {
           const newPos = marker.getLngLat();
           const nextCoords = [...coords];
           nextCoords[i] = [newPos.lng, newPos.lat];
           pushHistory(nextCoords);
+        });
+
+        el.addEventListener("contextmenu", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (isClosed && coords.length > 3) {
+            const nextCoords = coords.filter((_, idx) => idx !== i);
+            pushHistory(nextCoords);
+            if (roadFacingIndex >= nextCoords.length) {
+              onRoadFacingIndexChange(0);
+            }
+          }
         });
 
         // Click start point to close boundary
@@ -542,7 +650,7 @@ export default function PlotMapWorkspace({
         cornerMarkersRef.current.push(marker);
       });
 
-      // Add Interactive Side Length Badges (Clicking sets Road Frontage!)
+      // Add Interactive Side Length Badges (Clicking sets Road Frontage; '+' splits edge to add corner)
       if (coords.length >= 2) {
         const segCount = isClosed ? coords.length : coords.length - 1;
         for (let i = 0; i < segCount; i++) {
@@ -556,22 +664,48 @@ export default function PlotMapWorkspace({
           const distFt = distKm * 3280.84;
 
           const isRoad = i === roadFacingIndex;
-          const badgeEl = document.createElement("div");
-          badgeEl.className = `cursor-pointer px-2.5 py-1 rounded-full font-mono text-[10px] shadow-lg transition-all flex items-center gap-1.5 select-none ${
-            isRoad
-              ? "bg-amber-500 text-black border border-amber-300 ring-2 ring-amber-400/50 font-bold scale-105 z-10"
-              : "bg-black/85 hover:bg-black text-white/90 border border-white/20 hover:border-cyan-400 font-medium"
-          }`;
-          badgeEl.innerHTML = `
-            <span>${isRoad ? "★ Road " : ""}${distFt.toFixed(1)} ft</span>
+          const roadDirShort = isRoad && analysis?.roadFacingDirection
+            ? analysis.roadFacingDirection.replace("North", "N").replace("South", "S").replace("East", "E").replace("West", "W").replace("-", "")
+            : "";
+
+          const badgeRoot = document.createElement("div");
+          badgeRoot.className = "select-none";
+
+          const pillClass = isRoad
+            ? "bg-amber-500 text-black border border-amber-300 ring-2 ring-amber-400/50 font-bold"
+            : "bg-black/85 hover:bg-black text-white/90 border border-white/20 hover:border-cyan-400 font-medium";
+
+          badgeRoot.innerHTML = `
+            <div class="flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10px] shadow-lg cursor-pointer transition-colors ${pillClass}">
+              <span data-seg-role>${isRoad ? `★ ${roadDirShort ? `${roadDirShort} ` : ""}Road` : ""}</span>
+              <span data-seg-length>${distFt.toFixed(1)} ft</span>
+              ${
+                isClosed
+                  ? `<button type="button" data-split-edge="${i}" title="Split edge to add corner" class="ml-0.5 w-3.5 h-3.5 rounded-full flex items-center justify-center text-[10px] leading-none font-bold ${
+                      isRoad ? "bg-black/20 hover:bg-black/35 text-black" : "bg-white/15 hover:bg-cyan-400 hover:text-black text-cyan-300"
+                    }">+</button>`
+                  : ""
+              }
+            </div>
           `;
-          badgeEl.title = isRoad ? "Designated Road Frontage" : "Click to mark this side as Road Frontage";
-          badgeEl.addEventListener("click", (e) => {
+          badgeRoot.title = isRoad ? "Designated Road Frontage (click + to split edge)" : "Click to set Road Frontage (or + to add corner)";
+
+          const splitBtn = badgeRoot.querySelector("[data-split-edge]");
+          if (splitBtn) {
+            splitBtn.addEventListener("click", (e) => {
+              e.stopPropagation();
+              const inserted: [number, number] = [Number(midLng.toFixed(6)), Number(midLat.toFixed(6))];
+              const nextCoords = [...coords.slice(0, i + 1), inserted, ...coords.slice(i + 1)];
+              pushHistory(nextCoords);
+            });
+          }
+
+          badgeRoot.addEventListener("click", (e) => {
             e.stopPropagation();
             onRoadFacingIndexChange(i);
           });
 
-          const segMarker = new Marker({ element: badgeEl, anchor: "center" })
+          const segMarker = new Marker({ element: badgeRoot, anchor: "center" })
             .setLngLat([midLng, midLat])
             .addTo(map);
 
@@ -579,17 +713,22 @@ export default function PlotMapWorkspace({
         }
       }
 
-      // Add High-Tech Centroid Area Badge (Only when boundary is complete and closed)
+      // Add High-Tech Centroid Area Badge (anchor: "center" alone without extra translate offsets!)
       if (coords.length >= 3 && analysis && isClosed) {
         const centerEl = document.createElement("div");
-        centerEl.className = "pointer-events-none transform -translate-x-1/2 -translate-y-1/2";
+        centerEl.className = "pointer-events-none select-none";
+        const primaryMetric = formatArea(analysis.areaCents, selectedUnit);
+        const secondaryMetric =
+          selectedUnit === "sqft"
+            ? `${analysis.areaCents.toFixed(2)} Cents`
+            : `${analysis.areaSqFt.toLocaleString(undefined, { maximumFractionDigits: 0 })} Sq.Ft`;
         centerEl.innerHTML = `
-          <div class="px-3.5 py-1.5 rounded-2xl bg-black/85 backdrop-blur-md border border-cyan-400/50 shadow-2xl text-center animate-in zoom-in-95 duration-200">
-            <div class="font-mono text-sm font-bold text-cyan-300 leading-tight">
-              ${analysis.areaCents.toFixed(2)} Cents
+          <div class="px-3 py-1.5 rounded-2xl bg-black/85 backdrop-blur-md border border-cyan-400/50 shadow-2xl text-center">
+            <div class="font-mono text-xs sm:text-sm font-bold text-cyan-300 leading-tight whitespace-nowrap">
+              ${primaryMetric}
             </div>
-            <div class="text-[10px] font-sans text-white/70">
-              ${analysis.areaSqFt.toLocaleString(undefined, { maximumFractionDigits: 0 })} Sq.Ft
+            <div class="text-[10px] font-sans text-white/75 whitespace-nowrap">
+              ${secondaryMetric}
             </div>
           </div>
         `;
@@ -599,12 +738,12 @@ export default function PlotMapWorkspace({
         centerMarkerRef.current = centerMarker;
       }
     },
-    [isClosed, roadFacingIndex, analysis, pushHistory, onRoadFacingIndexChange]
+    [isClosed, roadFacingIndex, analysis, selectedUnit, syncPolygonSources, pushHistory, onRoadFacingIndexChange]
   );
 
   useEffect(() => {
     updateMapLayers(coordinates);
-  }, [coordinates, isClosed, roadFacingIndex, updateMapLayers]);
+  }, [coordinates, isClosed, roadFacingIndex, showKmbrEnvelope, selectedUnit, updateMapLayers]);
 
   // 4. Map Mouse Move & Click Handling (Adding Corners)
   useEffect(() => {
@@ -840,6 +979,101 @@ export default function PlotMapWorkspace({
     }
   };
 
+  const getActiveTargetCenter = useCallback((): { lng: number; lat: number; label: string } => {
+    const existing = getCoordinatesCenter(coordinates);
+    if (existing) {
+      return {
+        ...existing,
+        label: liveLocationRef.current?.name || focusLocation?.label || "Selected Plot",
+      };
+    }
+    if (liveLocationRef.current) {
+      return {
+        lng: liveLocationRef.current.lng,
+        lat: liveLocationRef.current.lat,
+        label: liveLocationRef.current.name,
+      };
+    }
+    if (focusLocation) {
+      return {
+        lng: focusLocation.lng,
+        lat: focusLocation.lat,
+        label: focusLocation.label || "Selected Location",
+      };
+    }
+    const c = mapRef.current?.getCenter();
+    if (c) {
+      return { lng: c.lng, lat: c.lat, label: "Map Location" };
+    }
+    return { lng: 76.2999, lat: 9.9816, label: "Kerala Residential Plot" };
+  }, [coordinates, focusLocation]);
+
+  const applyGeneratedCoords = useCallback(
+    (nextCoords: [number, number][], target: { lng: number; lat: number; label: string }, noticeText?: string) => {
+      pushHistory(nextCoords);
+      setIsClosed(true);
+      onIsClosedChange?.(true);
+      setIsDrawing(false);
+      clearRubberband();
+      onRoadFacingIndexChange(0);
+      setShowSizePopover(false);
+
+      if (locationPinMarkerRef.current) {
+        locationPinMarkerRef.current.remove();
+        locationPinMarkerRef.current = null;
+      }
+
+      const map = mapRef.current;
+      if (map && nextCoords.length >= 3) {
+        const line = turf.lineString(nextCoords);
+        const [minX, minY, maxX, maxY] = turf.bbox(line);
+        const isSmallViewport = typeof window !== "undefined" && window.innerWidth < 640;
+        map.fitBounds(
+          [
+            [minX, minY],
+            [maxX, maxY],
+          ],
+          {
+            padding: isSmallViewport
+              ? { top: 68, bottom: 112, left: 48, right: 64 }
+              : { top: 90, bottom: 100, left: 90, right: 90 },
+            maxZoom: 19.5,
+            duration: 900,
+            pitch: 0,
+            bearing: 0,
+          }
+        );
+      }
+
+      if (onLocationDetected) {
+        onLocationDetected(target.label, target.label, target.lat, target.lng);
+      }
+      if (noticeText) {
+        showGeoNotice(noticeText, 4000);
+      }
+    },
+    [pushHistory, onIsClosedChange, onRoadFacingIndexChange, onLocationDetected, showGeoNotice]
+  );
+
+  const handleApplyBySize = (e: React.FormEvent) => {
+    e.preventDefault();
+    const w = parseFloat(customWidthFt);
+    const d = parseFloat(customDepthFt);
+    if (Number.isNaN(w) || Number.isNaN(d) || w < 10 || d < 10) {
+      showGeoNotice("Enter plot width and depth of at least 10 ft.", 4000);
+      return;
+    }
+    const target = getActiveTargetCenter();
+    const rectCoords = generateRectPlotByFeet(target.lng, target.lat, w, d);
+    applyGeneratedCoords(rectCoords, target, `Placed ${w.toFixed(0)} ft × ${d.toFixed(0)} ft boundary`);
+  };
+
+  const handleApplyPresetCents = (cents: number) => {
+    const target = getActiveTargetCenter();
+    const coordsForCents = generateSampleKeralaPlot(target.lng, target.lat, cents);
+    applyGeneratedCoords(coordsForCents, target, `Placed ${cents}-Cent boundary at ${target.label}`);
+  };
+
   const validation = validatePolygonCoordinates(coordinates);
 
   return (
@@ -892,6 +1126,108 @@ export default function PlotMapWorkspace({
         >
           <Locate className="w-4 h-4" />
         </button>
+
+        {/* Draw By Dimensions / Presets */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setShowSizePopover((prev) => !prev)}
+            className={`p-2.5 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-2xl border backdrop-blur-md shadow-xl transition-all ${
+              showSizePopover
+                ? "bg-cyan-500 text-black border-cyan-300"
+                : "bg-black/80 text-white/80 border-white/15 hover:text-white hover:border-cyan-400"
+            }`}
+            title="Draw Plot by Dimensions (ft × ft or Cents)"
+            aria-label="Draw plot by exact dimensions"
+          >
+            <Ruler className="w-4 h-4" />
+          </button>
+
+          {showSizePopover && (
+            <form
+              onSubmit={handleApplyBySize}
+              className="absolute right-14 top-0 w-64 bg-black/95 backdrop-blur-md border border-white/20 rounded-2xl p-3.5 shadow-2xl space-y-3 text-white z-30"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-mono uppercase tracking-wider text-cyan-300 font-semibold">
+                  Plot by Size
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowSizePopover(false)}
+                  className="text-white/50 hover:text-white text-xs px-1"
+                  aria-label="Close plot size tool"
+                >
+                  ×
+                </button>
+              </div>
+
+              <div className="grid grid-cols-4 gap-1">
+                {[5, 8, 10, 15].map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => handleApplyPresetCents(c)}
+                    className="py-1 rounded-lg bg-white/10 hover:bg-cyan-500 hover:text-black text-[11px] font-mono font-semibold transition-colors"
+                  >
+                    {c}¢
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[10px] text-white/60 mb-1 font-sans">Frontage (ft)</label>
+                  <input
+                    type="number"
+                    min="10"
+                    max="1000"
+                    step="0.5"
+                    value={customWidthFt}
+                    onChange={(e) => setCustomWidthFt(e.target.value)}
+                    className="w-full px-2 py-1 rounded-lg bg-white/10 border border-white/20 text-xs font-mono text-white focus:outline-none focus:border-cyan-400"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] text-white/60 mb-1 font-sans">Depth (ft)</label>
+                  <input
+                    type="number"
+                    min="10"
+                    max="1000"
+                    step="0.5"
+                    value={customDepthFt}
+                    onChange={(e) => setCustomDepthFt(e.target.value)}
+                    className="w-full px-2 py-1 rounded-lg bg-white/10 border border-white/20 text-xs font-mono text-white focus:outline-none focus:border-cyan-400"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                className="w-full py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black text-xs font-sans font-bold transition-colors"
+              >
+                Place Boundary on Map
+              </button>
+            </form>
+          )}
+        </div>
+
+        {/* Toggle KMBR Setback Zone Overlay */}
+        {isClosed && coordinates.length >= 3 && (
+          <button
+            type="button"
+            onClick={() => setShowKmbrEnvelope((prev) => !prev)}
+            className={`p-2.5 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-2xl border backdrop-blur-md shadow-xl transition-all ${
+              showKmbrEnvelope
+                ? "bg-emerald-500/25 text-emerald-300 border-emerald-400/70"
+                : "bg-black/80 text-white/60 border-white/15 hover:text-white"
+            }`}
+            title={showKmbrEnvelope ? "Hide KMBR Buildable Zone" : "Show KMBR Buildable Zone"}
+            aria-label="Toggle KMBR buildable zone overlay"
+          >
+            <ShieldCheck className="w-4 h-4" />
+          </button>
+        )}
 
         {/* Fit Bounds */}
         {coordinates.length >= 2 && (
@@ -1007,22 +1343,58 @@ export default function PlotMapWorkspace({
             </div>
           ) : (
             /* State 3: Boundary Closed & Complete */
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2 sm:gap-3 whitespace-nowrap">
               <div className="flex items-center gap-1.5 text-xs font-sans text-cyan-300">
-                <Check className="w-4 h-4 text-emerald-400 stroke-[3]" />
-                <span className="font-medium text-white">{coordinates.length} Corners Marked</span>
-                <span className="text-white/40 hidden sm:inline">• Drag corners to fine-tune</span>
+                <Check className="w-4 h-4 text-emerald-400 stroke-[3] shrink-0" />
+                <span className="font-medium text-white">{coordinates.length} Corners</span>
+                <span className="text-white/50 hidden sm:inline">• Drag corners or + to split</span>
               </div>
+
+              {showKmbrEnvelope && (
+                <span className="hidden md:inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/40">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                  KMBR Zone
+                </span>
+              )}
+
+              {!validation.valid && (
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-rose-500/25 text-rose-200 border border-rose-400/50">
+                  Check Edges
+                </span>
+              )}
 
               <div className="h-4 w-px bg-white/20" />
 
               <button
+                type="button"
+                onClick={handleUndo}
+                disabled={historyIdx <= 0}
+                className="p-1.5 rounded-lg text-white/80 hover:text-white hover:bg-white/10 disabled:opacity-30 transition-colors"
+                title="Undo edit"
+                aria-label="Undo last boundary edit"
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleRedo}
+                disabled={historyIdx >= history.length - 1}
+                className="p-1.5 rounded-lg text-white/80 hover:text-white hover:bg-white/10 disabled:opacity-30 transition-colors"
+                title="Redo edit"
+                aria-label="Redo boundary edit"
+              >
+                <Redo2 className="w-3.5 h-3.5" />
+              </button>
+
+              <button
+                type="button"
                 onClick={handleClear}
                 className="px-2.5 py-1 rounded-xl text-xs font-sans text-white/80 hover:text-white hover:bg-white/10 transition-colors flex items-center gap-1"
                 title="Clear and redraw"
               >
                 <Trash2 className="w-3.5 h-3.5 text-rose-400" />
-                <span>Clear / Redraw</span>
+                <span>Clear</span>
               </button>
             </div>
           )}

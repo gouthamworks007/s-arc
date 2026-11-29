@@ -6,26 +6,44 @@ import {
 } from "./types";
 
 /**
- * Parse setbacks string e.g. "Front 15ft, Rear 10ft, Sides 5ft"
+ * Parse setbacks string e.g. "Front 15ft, Rear 10ft, Sides 5ft" or "Front: 3.0m, Rear: 1.5m, Sides: 1.2m (KMBR)"
  */
 export function parseSetbacks(setbackStr?: string): {
   frontFt: number;
   rearFt: number;
   sidesFt: number;
 } {
-  const result = { frontFt: 12, rearFt: 8, sidesFt: 5 };
+  const result = { frontFt: 9.84, rearFt: 4.92, sidesFt: 3.93 };
   if (!setbackStr) return result;
 
-  const frontMatch = setbackStr.match(/front\s*(\d+(\.\d+)?)/i);
-  if (frontMatch) result.frontFt = parseFloat(frontMatch[1]);
+  const extractFt = (pattern: RegExp): number | null => {
+    const m = setbackStr.match(pattern);
+    if (!m) return null;
+    const val = parseFloat(m[1]);
+    if (Number.isNaN(val)) return null;
+    const isMeters = (m[2] || "").toLowerCase().startsWith("m");
+    return isMeters ? val * 3.28084 : val;
+  };
 
-  const rearMatch = setbackStr.match(/rear\s*(\d+(\.\d+)?)/i);
-  if (rearMatch) result.rearFt = parseFloat(rearMatch[1]);
+  const front = extractFt(/front\s*:?\s*(\d+(?:\.\d+)?)\s*(m|ft)?/i);
+  if (front !== null) result.frontFt = front;
 
-  const sidesMatch = setbackStr.match(/side(s)?\s*(\d+(\.\d+)?)/i);
-  if (sidesMatch) result.sidesFt = parseFloat(sidesMatch[1]);
+  const rear = extractFt(/rear\s*:?\s*(\d+(?:\.\d+)?)\s*(m|ft)?/i);
+  if (rear !== null) result.rearFt = rear;
+
+  const sides = extractFt(/sides?\s*:?\s*(\d+(?:\.\d+)?)\s*(m|ft)?/i);
+  if (sides !== null) result.sidesFt = sides;
 
   return result;
+}
+
+function parseNumericMeasure(val?: string | number): number | null {
+  if (typeof val === "number" && !Number.isNaN(val)) return val;
+  if (typeof val === "string") {
+    const cleaned = val.replace(/,/g, "").match(/(\d+(?:\.\d+)?)/);
+    if (cleaned) return parseFloat(cleaned[1]);
+  }
+  return null;
 }
 
 /**
@@ -37,15 +55,18 @@ export function evaluatePlanCompatibility(
 ): PlanCompatibilityResult {
   const checklist: CompatibilityCheckItem[] = [];
 
-  const requiredAreaCents = project.minimumPlotAreaCent ?? project.cents * 0.85;
-  const requiredFrontageFt = project.minimumFrontageFt ?? 35;
-  const requiredDepthFt = project.minimumDepthFt ?? 55;
+  const requiredAreaCents = project.minimumPlotAreaCent ?? Math.max(4, project.cents * 0.72);
+  const requiredFrontageFt =
+    project.minimumFrontageFt ?? parseNumericMeasure(project.dimensions?.plotWidth) ?? 32;
+  const requiredDepthFt =
+    project.minimumDepthFt ?? parseNumericMeasure(project.dimensions?.plotLength) ?? 48;
   const setbacks = parseSetbacks(project.dimensions?.setbacks);
 
-  // Approximate building footprint
+  // Approximate building footprint (supports both numeric builtUpAreaSqft and formatted "2,650 Sq.Ft")
+  const totalBuiltUpSqFt =
+    project.builtUpAreaSqft ?? parseNumericMeasure(project.builtUpArea) ?? 2200;
   const buildingFootprintSqFt =
-    project.buildingFootprintSqft ??
-    (project.builtUpAreaSqft ? project.builtUpAreaSqft / (project.floors || 2) : 1200);
+    project.buildingFootprintSqft ?? totalBuiltUpSqFt / (project.floors || 2);
 
   // Calculate buildable envelope dimensions after deducting setbacks
   const buildableWidthFt = Math.max(0, plot.frontageFeet - setbacks.sidesFt * 2);
@@ -307,11 +328,20 @@ export function evaluatePlanCompatibility(
     rawScore = Math.min(rawScore, 42);
   }
 
-  // Determine Category
+  // Determine Category (allows compact plots whose buildable envelope can adapt the footprint)
+  const adaptableCompactFit =
+    plot.areaCents >= 3.5 &&
+    plot.frontageFeet >= 28 &&
+    plot.depthFeet >= 40 &&
+    buildableEnvelopeAreaSqFt >= buildingFootprintSqFt * 0.8;
+
   let category: PlanCompatibilityResult["category"] = "not_suitable";
   if (rawScore >= 75 && areaFits && frontageFits && footprintFits) {
     category = "good";
-  } else if (rawScore >= 50 && (areaFits || plot.areaCents >= requiredAreaCents * 0.8)) {
+  } else if (
+    (rawScore >= 50 && (areaFits || plot.areaCents >= requiredAreaCents * 0.75)) ||
+    adaptableCompactFit
+  ) {
     category = "possible";
   } else {
     category = "not_suitable";

@@ -219,8 +219,10 @@ export default function PlotAnalysisSidebar({
             <div className="text-sm font-mono font-bold text-amber-900 mt-0.5">
               {analysis.frontageFeet.toFixed(0)} ft
             </div>
-            <div className="text-[10px] text-amber-700/70 font-mono">
-              (Side {String.fromCharCode(65 + analysis.roadFacingSegmentIndex)})
+            <div className="text-[10px] text-amber-700/80 font-mono">
+              {analysis.roadFacingDirection
+                ? `${analysis.roadFacingDirection} (Side ${String.fromCharCode(65 + analysis.roadFacingSegmentIndex)})`
+                : `(Side ${String.fromCharCode(65 + analysis.roadFacingSegmentIndex)})`}
             </div>
           </div>
 
@@ -430,7 +432,11 @@ export default function PlotAnalysisSidebar({
           className="w-full py-3.5 px-4 rounded-2xl bg-copper text-white hover:bg-copper-dark transition-all text-xs font-sans font-semibold tracking-wide flex items-center justify-center gap-2 shadow-card"
         >
           <Sparkles className="w-4 h-4" />
-          <span>Find Matching Plans ({matchedCount})</span>
+          <span>
+            {matchedCount > 0
+              ? `Find Matching Plans (${matchedCount})`
+              : "View Adaptable Plans & Custom Fit"}
+          </span>
           <ArrowRight className="w-4 h-4 ml-1" />
         </button>
 
