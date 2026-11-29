@@ -42,6 +42,8 @@ if (typeof window !== "undefined") {
   }
 }
 
+import { formatLocationNotice, resolveBrowserLocation } from "@/lib/geolocation";
+
 interface PlotMapWorkspaceProps {
   coordinates: [number, number][];
   onCoordinatesChange: (coords: [number, number][]) => void;
@@ -50,7 +52,14 @@ interface PlotMapWorkspaceProps {
   roadFacingIndex: number;
   onRoadFacingIndexChange: (idx: number) => void;
   analysis: PlotAnalysisData | null;
-  focusLocation?: { lat: number; lng: number; label?: string } | null;
+  focusLocation?: {
+    lat: number;
+    lng: number;
+    label?: string;
+    zoom?: number;
+    notice?: string;
+    isApproximate?: boolean;
+  } | null;
   onLocationDetected?: (name: string, displayName: string, lat: number, lng: number) => void;
   onLoadSamplePlot?: () => void;
   className?: string;
@@ -746,11 +755,17 @@ export default function PlotMapWorkspace({
 
   useEffect(() => {
     if (!focusLocation || !mapRef.current) return;
-    const { lat, lng, label } = focusLocation;
+    const { lat, lng, label, zoom, notice, isApproximate } = focusLocation;
+
+    if (!isApproximate) {
+      const loc = { lat, lng, name: label || "Selected Property" };
+      liveLocationRef.current = loc;
+      setLiveLocation(loc);
+    }
 
     mapRef.current.flyTo({
       center: [lng, lat],
-      zoom: 17,
+      zoom: zoom ?? 17,
       pitch: 0,
       bearing: 0,
       duration: 1400,
@@ -758,112 +773,49 @@ export default function PlotMapWorkspace({
     });
 
     placeLocationPin(lat, lng, label || "Selected Property");
+    if (notice) {
+      setGeoNotice(notice);
+      setTimeout(() => setGeoNotice(null), 5000);
+    }
   }, [focusLocation, placeLocationPin]);
 
-  // Fallback to server-side IP geolocation if browser GPS is blocked
-  const fallbackIpGeolocation = async () => {
-    try {
-      const geoRes = await fetch("/api/geolocation");
-      if (geoRes.ok) {
-        const geoInfo = await geoRes.json();
-        if (geoInfo.latitude && geoInfo.longitude) {
-          const lat = geoInfo.latitude;
-          const lng = geoInfo.longitude;
-          const placeName = geoInfo.city || "Regional Location";
-          const loc = { lat, lng, name: placeName };
-          liveLocationRef.current = loc;
-          setLiveLocation(loc);
-
-          const map = mapRef.current;
-          if (map) {
-            map.flyTo({
-              center: [lng, lat],
-              zoom: 17,
-              pitch: 0,
-              bearing: 0,
-              duration: 1200,
-              essential: true,
-            });
-          }
-
-          placeLocationPin(lat, lng, placeName);
-          if (onLocationDetected) {
-            onLocationDetected(placeName, `${placeName}, ${geoInfo.region || "Kerala"}`, lat, lng);
-          }
-          setGeoNotice(`Located approximately via Network (${placeName})`);
-          setTimeout(() => setGeoNotice(null), 4000);
-          return;
-        }
-      }
-    } catch (e) {}
-
-    setGeoNotice("Please search your locality or PIN code in the search bar above.");
-    setTimeout(() => setGeoNotice(null), 5000);
-  };
-
-  // 7. High-Precision Device Geolocation with Reverse Geocoding & Safe Fallback
-  const handleCurrentLocation = () => {
+  // 7. High-Precision Device Geolocation with Low-Accuracy Retry, Reverse Geocoding & Edge IP Fallback
+  const handleCurrentLocation = async () => {
     setGeoLocating(true);
     setGeoNotice("Detecting property location...");
 
-    const onGeoSuccess = async (pos: GeolocationPosition) => {
-      setGeoLocating(false);
-      const { longitude, latitude } = pos.coords;
-      let placeName = "Your Property";
-
-      try {
-        const res = await fetch(`/api/geocode?lat=${latitude}&lng=${longitude}`);
-        if (res.ok) {
-          const geoData = await res.json();
-          if (geoData.name) placeName = geoData.name;
-        }
-      } catch (err) {}
-
-      const loc = { lat: latitude, lng: longitude, name: placeName };
-      liveLocationRef.current = loc;
-      setLiveLocation(loc);
+    try {
+      const loc = await resolveBrowserLocation();
+      const detected = { lat: loc.lat, lng: loc.lng, name: loc.name };
+      if (loc.source !== "ip") {
+        liveLocationRef.current = detected;
+        setLiveLocation(detected);
+      }
 
       const map = mapRef.current;
       if (map) {
         map.flyTo({
-          center: [longitude, latitude],
-          zoom: 18,
+          center: [loc.lng, loc.lat],
+          zoom: loc.source === "ip" ? 15 : 18,
           pitch: 0,
           bearing: 0,
-          duration: 1500,
+          duration: 1400,
           essential: true,
         });
       }
 
-      placeLocationPin(latitude, longitude, placeName);
-      setGeoNotice(`Located: ${placeName}`);
-      setTimeout(() => setGeoNotice(null), 4000);
+      placeLocationPin(loc.lat, loc.lng, loc.name);
+      const notice = formatLocationNotice(loc);
+      setGeoNotice(notice);
+      setTimeout(() => setGeoNotice(null), 5000);
+
       if (onLocationDetected) {
-        onLocationDetected(placeName, `${placeName}, Kerala`, latitude, longitude);
+        onLocationDetected(loc.name, loc.displayName, loc.lat, loc.lng);
       }
-    };
-
-    const onGeoError = async (err?: GeolocationPositionError) => {
-      console.warn("Browser geolocation blocked or unavailable, using IP fallback:", err?.message);
-      await fallbackIpGeolocation();
-      setGeoLocating(false);
-    };
-
-    try {
-      if (!navigator.geolocation) {
-        fallbackIpGeolocation();
-        setGeoLocating(false);
-        return;
-      }
-
-      navigator.geolocation.getCurrentPosition(
-        onGeoSuccess,
-        onGeoError,
-        { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
-      );
-    } catch (ex) {
-      console.warn("Geolocation access threw policy exception, falling back:", ex);
-      fallbackIpGeolocation();
+    } catch {
+      setGeoNotice("Please search your locality or PIN code in the search bar above.");
+      setTimeout(() => setGeoNotice(null), 5000);
+    } finally {
       setGeoLocating(false);
     }
   };

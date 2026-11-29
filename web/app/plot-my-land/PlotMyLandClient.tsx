@@ -58,7 +58,15 @@ export default function PlotMyLandClient() {
   const [roadFacingIndex, setRoadFacingIndex] = useState(0);
   const [selectedUnit, setSelectedUnit] = useState<KeralaLandUnit>("cent");
   const [locationName, setLocationName] = useState("Ernakulam, Kerala");
-  const [focusLocation, setFocusLocation] = useState<{ lat: number; lng: number; label: string } | null>(null);
+  const [detectedLabel, setDetectedLabel] = useState<string | null>(null);
+  const [focusLocation, setFocusLocation] = useState<{
+    lat: number;
+    lng: number;
+    label: string;
+    zoom?: number;
+    notice?: string;
+    isApproximate?: boolean;
+  } | null>(null);
   const [userInputs, setUserInputs] = useState<PlotAnalysisData["userInputs"]>({
     roadAccessWidthFt: 14,
     preferredBedrooms: 4,
@@ -93,9 +101,14 @@ export default function PlotMyLandClient() {
   }, [analysis, projects]);
 
   // Handle location search selection (fly directly to property without placing fake shapes)
-  const handleSelectLocation = (lat: number, lng: number, displayName: string) => {
+  const handleSelectLocation = (
+    lat: number,
+    lng: number,
+    displayName: string,
+    meta?: { zoom?: number; notice?: string; isApproximate?: boolean }
+  ) => {
     setLocationName(displayName);
-    setFocusLocation({ lat, lng, label: displayName });
+    setFocusLocation({ lat, lng, label: displayName, ...meta });
   };
 
   // Load realistic sample plot (10.5 Cent Kerala plot) centered at active focus or Central Kerala
@@ -346,6 +359,7 @@ export default function PlotMyLandClient() {
             {/* Search Bar on Top of Workspace */}
             <LocationSearchBar
               onSelectLocation={handleSelectLocation}
+              detectedLabel={detectedLabel}
               className="max-w-2xl"
             />
 
@@ -362,7 +376,10 @@ export default function PlotMyLandClient() {
                   onRoadFacingIndexChange={setRoadFacingIndex}
                   analysis={analysis}
                   focusLocation={focusLocation}
-                  onLocationDetected={(name, displayName) => setLocationName(displayName || name)}
+                  onLocationDetected={(name, displayName) => {
+                    setLocationName(displayName || name);
+                    setDetectedLabel(name);
+                  }}
                   onLoadSamplePlot={handleLoadSamplePlot}
                   className="h-full w-full"
                 />

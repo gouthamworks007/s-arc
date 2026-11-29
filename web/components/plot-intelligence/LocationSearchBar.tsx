@@ -12,8 +12,16 @@ interface LocationResult {
   type: string;
 }
 
+import { formatLocationNotice, resolveBrowserLocation } from "@/lib/geolocation";
+
 interface LocationSearchBarProps {
-  onSelectLocation: (lat: number, lng: number, displayName: string) => void;
+  onSelectLocation: (
+    lat: number,
+    lng: number,
+    displayName: string,
+    meta?: { zoom?: number; notice?: string; isApproximate?: boolean }
+  ) => void;
+  detectedLabel?: string | null;
   className?: string;
 }
 
@@ -37,73 +45,54 @@ const KERALA_DISTRICTS = [
 
 export default function LocationSearchBar({
   onSelectLocation,
+  detectedLabel,
   className = "",
 }: LocationSearchBarProps) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<LocationResult[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [locating, setLocating] = useState(false);
+  const [locationHint, setLocationHint] = useState<string | null>(null);
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const hintTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
-  const fallbackIpLocate = async () => {
-    try {
-      const res = await fetch("/api/geolocation");
-      if (res.ok) {
-        const data = await res.json();
-        if (data.latitude && data.longitude) {
-          const name = data.city ? `${data.city}, ${data.region || "Kerala"}` : "Regional Location";
-          setQuery(name);
-          onSelectLocation(data.latitude, data.longitude, name);
-          return;
-        }
-      }
-    } catch (e) {}
+  useEffect(() => {
+    if (detectedLabel) {
+      setQuery(detectedLabel);
+      setIsOpen(false);
+    }
+  }, [detectedLabel]);
+
+  const showHint = (message: string) => {
+    setLocationHint(message);
+    if (hintTimeoutRef.current) clearTimeout(hintTimeoutRef.current);
+    hintTimeoutRef.current = setTimeout(() => setLocationHint(null), 6000);
   };
 
-  const handleLocateMe = () => {
+  const handleLocateMe = async () => {
     setLocating(true);
-
-    const onGeoSuccess = async (pos: GeolocationPosition) => {
-      setLocating(false);
-      const { latitude, longitude } = pos.coords;
-
-      // Reverse geocode to find real locality name
-      try {
-        const res = await fetch(`/api/geocode?lat=${latitude}&lng=${longitude}`);
-        if (res.ok) {
-          const data = await res.json();
-          const placeName = data.name || "Your Location";
-          setQuery(placeName);
-          onSelectLocation(latitude, longitude, data.displayName || placeName);
-          return;
-        }
-      } catch (err) {}
-
-      setQuery("Your Location");
-      onSelectLocation(latitude, longitude, "Your Location");
-    };
-
-    const onGeoError = async () => {
-      await fallbackIpLocate();
-      setLocating(false);
-    };
+    setLocationHint(null);
+    setIsOpen(false);
 
     try {
-      if (!navigator.geolocation) {
-        fallbackIpLocate();
-        setLocating(false);
-        return;
+      const loc = await resolveBrowserLocation();
+      setQuery(loc.name);
+      const notice = formatLocationNotice(loc);
+
+      if (loc.source === "ip") {
+        showHint(notice);
       }
 
-      navigator.geolocation.getCurrentPosition(
-        onGeoSuccess,
-        onGeoError,
-        { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
-      );
-    } catch (e) {
-      fallbackIpLocate();
+      onSelectLocation(loc.lat, loc.lng, loc.displayName, {
+        zoom: loc.source === "ip" ? 15 : 18,
+        notice,
+        isApproximate: loc.source === "ip",
+      });
+    } catch (err) {
+      showHint(err instanceof Error ? err.message : "Unable to detect your location. Please search manually.");
+    } finally {
       setLocating(false);
     }
   };
@@ -230,6 +219,16 @@ export default function LocationSearchBar({
           className="pointer-events-none absolute right-0 top-0 bottom-1 w-10 bg-gradient-to-l from-warm-card via-warm-card/70 to-transparent md:hidden"
         />
       </div>
+
+      {locationHint && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="mt-1.5 text-[11px] font-sans text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5"
+        >
+          {locationHint}
+        </div>
+      )}
 
       {/* Autocomplete Dropdown */}
       {isOpen && results.length > 0 && (

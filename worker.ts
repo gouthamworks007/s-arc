@@ -1353,44 +1353,67 @@ ${urls.map((u) => `  <url>
         const lat = parseFloat(latParam);
         const lng = parseFloat(lngParam);
         if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
-          for (const loc of PRESEEDED_KERALA_LOCATIONS) {
-            if (Math.abs(loc.lat - lat) < 0.015 && Math.abs(loc.lng - lng) < 0.015) {
-              return Response.json({ success: true, name: loc.name, displayName: loc.displayName, lat, lng }, { status: 200 });
-            }
-          }
-
           try {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 3000);
             const revUrl = `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json&addressdetails=1`;
             const res = await fetch(revUrl, {
+              signal: controller.signal,
               headers: {
                 "User-Agent": "S-ARC-SouthernArchitecture-Platform/1.0 (contact@southernarchitecture.in)",
                 Accept: "application/json",
               },
-            });
+            }).finally(() => clearTimeout(timer));
             if (res.ok) {
               const data: any = await res.json();
-              const addr = data.address || {};
-              const locality =
-                addr.suburb ||
-                addr.neighbourhood ||
-                addr.village ||
-                addr.town ||
-                addr.city ||
-                addr.county ||
-                "Kerala Property";
-              const district = addr.county || addr.state_district || "";
-              const state = addr.state || "Kerala";
-              const name = district && locality !== district ? `${locality}, ${district}` : `${locality}, ${state}`;
-              const displayName = data.display_name || name;
-              return Response.json({ success: true, name, displayName, lat, lng }, { status: 200 });
+              if (!data.error) {
+                const addr = data.address || {};
+                const primary =
+                  addr.neighbourhood ||
+                  addr.suburb ||
+                  addr.residential ||
+                  addr.village ||
+                  addr.town ||
+                  addr.city_district ||
+                  addr.city ||
+                  addr.county ||
+                  addr.state_district ||
+                  "Selected Location";
+                const secondary =
+                  (addr.city && addr.city !== primary
+                    ? addr.city
+                    : addr.town && addr.town !== primary
+                      ? addr.town
+                      : addr.county && addr.county !== primary
+                        ? addr.county
+                        : addr.state_district && addr.state_district !== primary
+                          ? addr.state_district
+                          : addr.state) || "";
+                const name = secondary ? `${primary}, ${secondary}` : primary;
+                const displayName =
+                  data.display_name || (addr.postcode ? `${name} ${addr.postcode}` : name);
+                return Response.json(
+                  { success: true, name, displayName, postcode: addr.postcode || null, lat, lng },
+                  { status: 200 }
+                );
+              }
             }
           } catch (_) {}
+
+          for (const loc of PRESEEDED_KERALA_LOCATIONS) {
+            if (Math.abs(loc.lat - lat) < 0.05 && Math.abs(loc.lng - lng) < 0.05) {
+              return Response.json(
+                { success: true, name: loc.name, displayName: loc.displayName, lat, lng },
+                { status: 200 }
+              );
+            }
+          }
 
           return Response.json(
             {
               success: true,
               name: `Plot Location (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
-              displayName: `Coordinates: ${lat.toFixed(5)}, ${lng.toFixed(5)} (Kerala, India)`,
+              displayName: `Coordinates: ${lat.toFixed(5)}, ${lng.toFixed(5)}`,
               lat,
               lng,
             },
