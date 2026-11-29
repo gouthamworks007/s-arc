@@ -94,8 +94,8 @@ export async function resolveBrowserLocation(): Promise<ResolvedLocation> {
   try {
     const pos = await getCurrentPositionAsync({
       enableHighAccuracy: true,
-      timeout: 5500,
-      maximumAge: 60000,
+      timeout: 4500,
+      maximumAge: 0,
     });
     const { latitude: lat, longitude: lng, accuracy } = pos.coords;
     const { name, displayName } = await reverseGeocode(lat, lng);
@@ -110,8 +110,8 @@ export async function resolveBrowserLocation(): Promise<ResolvedLocation> {
       try {
         const pos = await getCurrentPositionAsync({
           enableHighAccuracy: false,
-          timeout: 6000,
-          maximumAge: 300000,
+          timeout: 4500,
+          maximumAge: 15000,
         });
         const { latitude: lat, longitude: lng, accuracy } = pos.coords;
         const { name, displayName } = await reverseGeocode(lat, lng);

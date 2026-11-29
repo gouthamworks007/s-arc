@@ -101,8 +101,23 @@ export default function PlotMapWorkspace({
   // Geolocation & Feedback
   const [geoLocating, setGeoLocating] = useState(false);
   const [geoNotice, setGeoNotice] = useState<string | null>(null);
+  const noticeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [liveLocation, setLiveLocation] = useState<{ lat: number; lng: number; name: string } | null>(null);
   const liveLocationRef = useRef<{ lat: number; lng: number; name: string } | null>(null);
+
+  const showGeoNotice = useCallback((message: string | null, durationMs = 5000) => {
+    if (noticeTimeoutRef.current) {
+      clearTimeout(noticeTimeoutRef.current);
+      noticeTimeoutRef.current = null;
+    }
+    setGeoNotice(message);
+    if (message && durationMs > 0) {
+      noticeTimeoutRef.current = setTimeout(() => {
+        setGeoNotice(null);
+        noticeTimeoutRef.current = null;
+      }, durationMs);
+    }
+  }, []);
 
   // Markers
   const cornerMarkersRef = useRef<Marker[]>([]);
@@ -774,15 +789,14 @@ export default function PlotMapWorkspace({
 
     placeLocationPin(lat, lng, label || "Selected Property");
     if (notice) {
-      setGeoNotice(notice);
-      setTimeout(() => setGeoNotice(null), 5000);
+      showGeoNotice(notice, 5000);
     }
-  }, [focusLocation, placeLocationPin]);
+  }, [focusLocation, placeLocationPin, showGeoNotice]);
 
   // 7. High-Precision Device Geolocation with Low-Accuracy Retry, Reverse Geocoding & Edge IP Fallback
   const handleCurrentLocation = async () => {
     setGeoLocating(true);
-    setGeoNotice("Detecting property location...");
+    showGeoNotice("Detecting property location...", 0);
 
     try {
       const loc = await resolveBrowserLocation();
@@ -805,16 +819,13 @@ export default function PlotMapWorkspace({
       }
 
       placeLocationPin(loc.lat, loc.lng, loc.name);
-      const notice = formatLocationNotice(loc);
-      setGeoNotice(notice);
-      setTimeout(() => setGeoNotice(null), 5000);
+      showGeoNotice(formatLocationNotice(loc), 5000);
 
       if (onLocationDetected) {
         onLocationDetected(loc.name, loc.displayName, loc.lat, loc.lng);
       }
     } catch {
-      setGeoNotice("Please search your locality or PIN code in the search bar above.");
-      setTimeout(() => setGeoNotice(null), 5000);
+      showGeoNotice("Please search your locality or PIN code in the search bar above.", 5000);
     } finally {
       setGeoLocating(false);
     }
