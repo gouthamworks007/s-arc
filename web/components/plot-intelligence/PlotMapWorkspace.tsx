@@ -102,6 +102,7 @@ export default function PlotMapWorkspace({
   const [geoLocating, setGeoLocating] = useState(false);
   const [geoNotice, setGeoNotice] = useState<string | null>(null);
   const noticeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handledFocusRef = useRef<PlotMapWorkspaceProps["focusLocation"]>(null);
   const [liveLocation, setLiveLocation] = useState<{ lat: number; lng: number; name: string } | null>(null);
   const liveLocationRef = useRef<{ lat: number; lng: number; name: string } | null>(null);
 
@@ -769,7 +770,8 @@ export default function PlotMapWorkspace({
   );
 
   useEffect(() => {
-    if (!focusLocation || !mapRef.current) return;
+    if (!focusLocation || !mapRef.current || handledFocusRef.current === focusLocation) return;
+    handledFocusRef.current = focusLocation;
     const { lat, lng, label, zoom, notice, isApproximate } = focusLocation;
 
     if (!isApproximate) {
