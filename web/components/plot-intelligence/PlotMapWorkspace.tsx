@@ -26,7 +26,6 @@ import {
   buildMapStyle,
   KERALA_DEFAULT_CENTER,
   KERALA_DEFAULT_ZOOM,
-  MapMode,
 } from "@/lib/map-config";
 import {
   validatePolygonCoordinates,
@@ -72,9 +71,6 @@ export default function PlotMapWorkspace({
 }: PlotMapWorkspaceProps) {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
-
-  // Map Modes (Satellite vs Standard 2D Top-Down View)
-  const [mapMode, setMapMode] = useState<MapMode>("satellite");
 
   // Drawing state
   const [isDrawing, setIsDrawing] = useState(true);
@@ -268,7 +264,7 @@ export default function PlotMapWorkspace({
   useEffect(() => {
     if (!mapContainerRef.current || mapRef.current) return;
 
-    const initialStyle = buildMapStyle(mapMode);
+    const initialStyle = buildMapStyle("satellite");
 
     const map = new MapLibreMap({
       container: mapContainerRef.current,
@@ -405,84 +401,7 @@ export default function PlotMapWorkspace({
     };
   }, []);
 
-  // 2. Switch Map Style (Satellite vs Vector)
-  const switchMapMode = (newMode: MapMode) => {
-    setMapMode(newMode);
-    const map = mapRef.current;
-    if (!map) return;
-
-    map.setStyle(buildMapStyle(newMode));
-    map.once("style.load", () => {
-      map.setPitch(0);
-      map.setBearing(0);
-      map.dragRotate.disable();
-      map.touchZoomRotate.disableRotation();
-
-      // Re-inject sources
-      if (!map.getSource("plot-polygon-source")) {
-        map.addSource("plot-polygon-source", {
-          type: "geojson",
-          data: { type: "FeatureCollection", features: [] },
-        });
-        map.addLayer({
-          id: "plot-polygon-fill",
-          type: "fill",
-          source: "plot-polygon-source",
-          filter: ["==", "type", "plot-fill"],
-          paint: { "fill-color": "#0284c7", "fill-opacity": 0.28 },
-        });
-        map.addLayer({
-          id: "plot-boundary-stroke-glow",
-          type: "line",
-          source: "plot-polygon-source",
-          paint: { "line-color": "#38bdf8", "line-width": 5, "line-opacity": 0.5, "line-blur": 3 },
-        });
-        map.addLayer({
-          id: "plot-boundary-stroke",
-          type: "line",
-          source: "plot-polygon-source",
-          paint: { "line-color": "#ffffff", "line-width": 2.5, "line-opacity": 1.0 },
-        });
-        map.addLayer({
-          id: "plot-road-frontage-stroke",
-          type: "line",
-          source: "plot-polygon-source",
-          filter: ["==", "isRoad", true],
-          paint: { "line-color": "#fbbf24", "line-width": 6, "line-dasharray": [2, 1] },
-        });
-      }
-
-      if (!map.getSource("rubberband-source")) {
-        map.addSource("rubberband-source", {
-          type: "geojson",
-          data: { type: "FeatureCollection", features: [] },
-        });
-        map.addLayer({
-          id: "rubberband-line",
-          type: "line",
-          source: "rubberband-source",
-          paint: { "line-color": "#38bdf8", "line-width": 2.5, "line-dasharray": [3, 2] },
-        });
-      }
-
-      if (!map.getSource("rubberband-poly-source")) {
-        map.addSource("rubberband-poly-source", {
-          type: "geojson",
-          data: { type: "FeatureCollection", features: [] },
-        });
-        map.addLayer({
-          id: "rubberband-poly-fill",
-          type: "fill",
-          source: "rubberband-poly-source",
-          paint: { "fill-color": "#38bdf8", "fill-opacity": 0.15 },
-        });
-      }
-
-      updateMapLayers(coordinates);
-    });
-  };
-
-  // 3. Render Geometry & Draggable Corner Markers
+  // 2. Render Geometry & Draggable Corner Markers
   const updateMapLayers = useCallback(
     (coords: [number, number][]) => {
       const map = mapRef.current;
@@ -960,34 +879,6 @@ export default function PlotMapWorkspace({
         ref={mapContainerRef}
         className={`w-full h-full ${!isClosed ? "cursor-crosshair" : "cursor-grab active:cursor-grabbing"}`}
       />
-
-      {/* Top Left: Clean Map Type Switcher */}
-      <div className="absolute top-4 left-4 z-20 flex items-center gap-1 bg-black/80 backdrop-blur-md p-1 rounded-2xl border border-white/15 shadow-xl">
-        <button
-          type="button"
-          onClick={() => switchMapMode("satellite")}
-          aria-label="Switch to satellite imagery view"
-          className={`px-3 py-1.5 min-h-[36px] rounded-xl text-xs font-sans font-medium transition-all ${
-            mapMode === "satellite"
-              ? "bg-cyan-500 text-black font-semibold shadow-sm"
-              : "text-white/80 hover:text-white"
-          }`}
-        >
-          Satellite
-        </button>
-        <button
-          type="button"
-          onClick={() => switchMapMode("standard")}
-          aria-label="Switch to standard street map view"
-          className={`px-3 py-1.5 min-h-[36px] rounded-xl text-xs font-sans font-medium transition-all ${
-            mapMode === "standard"
-              ? "bg-white text-black font-semibold shadow-sm"
-              : "text-white/80 hover:text-white"
-          }`}
-        >
-          Map
-        </button>
-      </div>
 
       {/* Top Right: Zoom, Locate & Fit Controls */}
       <div className="absolute top-4 right-4 z-20 flex flex-col items-center gap-2">
