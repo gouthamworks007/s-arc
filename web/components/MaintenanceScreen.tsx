@@ -230,7 +230,7 @@ export default function MaintenanceScreen({
             <p className="text-sm text-stone-400">Urgent project or permit question?</p>
             <div className="flex flex-wrap gap-3">
               <a
-                href="https://wa.me/919446077889?text=Hi%20S-ARC%2C%20I%20have%20an%20urgent%20architectural%20inquiry."
+                href="https://wa.me/919744464021?text=Hi%20S-ARC%2C%20I%20have%20an%20urgent%20architectural%20inquiry."
                 target="_blank"
                 rel="noreferrer"
                 className={`inline-flex h-11 items-center gap-2 rounded-lg border border-emerald-400/40 px-4 text-sm text-emerald-300 transition-colors hover:bg-emerald-400/10 ${focusRing}`}

@@ -75,7 +75,7 @@ export default function LegalPageShell({
               </p>
             </div>
             <a
-              href="https://wa.me/919446077889?text=Hi%20S-ARC%2C%20I%20have%20a%20question%20regarding%20a%20design%20or%20platform%20policy."
+              href="https://wa.me/919744464021?text=Hi%20S-ARC%2C%20I%20have%20a%20question%20regarding%20a%20design%20or%20platform%20policy."
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full border border-emerald-600/30 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 text-xs font-medium transition-colors"

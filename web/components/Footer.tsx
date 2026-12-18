@@ -68,7 +68,7 @@ export default function Footer({ onOpenSellerModal }: FooterProps) {
             {/* Direct Studio Contact */}
             <div className="flex flex-wrap items-center gap-2.5 text-xs">
               <a
-                href="https://wa.me/919446077889?text=Hi%20S-ARC%2C%20I%20would%20like%20to%20enquire%20about%20a%20house%20design."
+                href="https://wa.me/919744464021?text=Hi%20S-ARC%2C%20I%20would%20like%20to%20enquire%20about%20a%20house%20design."
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-emerald-400/35 text-emerald-300 hover:bg-emerald-400/10 transition-colors"

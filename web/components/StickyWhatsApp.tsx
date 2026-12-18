@@ -21,7 +21,7 @@ export default function StickyWhatsApp() {
 
   return (
     <a
-      href="https://wa.me/919446077889?text=Hi%20S-ARC%2C%20I%20would%20like%20help%20choosing%20an%20architectural%20plan%20for%20my%20plot."
+      href="https://wa.me/919744464021?text=Hi%20S-ARC%2C%20I%20would%20like%20help%20choosing%20an%20architectural%20plan%20for%20my%20plot."
       target="_blank"
       rel="noreferrer"
       aria-label="Chat with S-ARC Studio Advisory on WhatsApp"
