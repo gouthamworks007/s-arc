@@ -14,6 +14,7 @@ import { Search, Maximize, Bed, Layers, ArrowRight, ArrowUpDown, X, Bookmark, Bo
 import { useSavedProjects } from "@/lib/savedProjectsContext";
 import { useProjects } from "@/lib/projectsContext";
 import VerificationBadge from "@/components/VerificationBadge";
+import { matchesArchitecturalStyle } from "@/lib/plan-matching";
 
 function DesignsCatalogContent() {
   const searchParams = useSearchParams();
@@ -64,7 +65,33 @@ function DesignsCatalogContent() {
 
     const queryParam = searchParams.get("q") || searchParams.get("location");
     if (queryParam) setSearchQuery(queryParam.split(",")[0]);
-  }, [searchParams]);
+
+    const projectParam = searchParams.get("project");
+    if (projectParam && projects.length > 0) {
+      const aliasMap: Record<string, { slug: string; style: string }> = {
+        "ridge-house": { slug: "the-ridge-house", style: "CONTEMPORARY" },
+        "the-ridge-house": { slug: "the-ridge-house", style: "CONTEMPORARY" },
+        "kerala-courtyard": { slug: "kerala-courtyard", style: "TRADITIONAL" },
+        "courtyard-brick-house": { slug: "minimal-brick-pavilion", style: "COURTYARD" },
+        "minimal-brick-pavilion": { slug: "minimal-brick-pavilion", style: "COURTYARD" },
+        "the-green-nest": { slug: "the-green-nest", style: "MODERN TROPICAL" },
+        "the-linear-home": { slug: "the-linear-home", style: "MINIMALIST" },
+        "mediterranean-villa": { slug: "mediterranean-villa", style: "MEDITERRANEAN" },
+      };
+      const alias = aliasMap[projectParam];
+      const match = projects.find(
+        (p) =>
+          p.id === projectParam ||
+          p.slug === projectParam ||
+          (alias && (p.slug === alias.slug || p.id === alias.slug))
+      );
+      if (match) {
+        setSelectedProject(match);
+      } else if (alias?.style) {
+        setSelectedStyle(alias.style);
+      }
+    }
+  }, [searchParams, projects]);
 
   const plotParam = searchParams.get("plot");
   const shapeParam = searchParams.get("shape");
@@ -109,10 +136,7 @@ function DesignsCatalogContent() {
         (project.style || "").toLowerCase().includes(queryLower);
 
       // Style Filter
-      const matchesStyle =
-        selectedStyle === "All" ||
-        (project.style || "").toLowerCase().includes(selectedStyle.toLowerCase()) ||
-        selectedStyle.toLowerCase().includes((project.style || "").toLowerCase());
+      const matchesStyle = matchesArchitecturalStyle(project, selectedStyle);
 
       // Architect Filter
       const matchesArchitect =
@@ -147,7 +171,7 @@ function DesignsCatalogContent() {
     });
 
     return result;
-  }, [searchQuery, selectedStyle, selectedArchitect, selectedPlot, selectedBhk, sortBy]);
+  }, [projects, searchQuery, selectedStyle, selectedArchitect, selectedPlot, selectedBhk, sortBy]);
 
   const resetAllFilters = () => {
     setSearchQuery("");

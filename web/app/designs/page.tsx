@@ -6,21 +6,7 @@ import DesignsClient from "./DesignsClient";
 export const metadata: Metadata = {
   title: "Architectural House Plans & Blueprints | Kerala & South India",
   description:
-    "Explore 50+ curated climate-responsive house designs, courtyard homes (Nalukettu), modern tropical villas, and KMBR 2019 compliant architectural blueprints with ready-to-download AutoCAD DWG & 3D BIM packages across Kerala, Tamil Nadu, and Karnataka.",
-  keywords: [
-    "Kerala house plans",
-    "Contemporary house designs Kerala",
-    "Courtyard house plans Kerala",
-    "Nalukettu house plan",
-    "4 BHK Kerala home design",
-    "10 cents house plan Kerala",
-    "KMBR 2019 setback compliant",
-    "AutoCAD DWG drawings download",
-    "Architectural blueprints South India",
-    "Tropical residential architecture",
-    "COA verified architect plans",
-    "Exposed brick villa plans",
-  ],
+    "Explore curated climate-responsive house designs, courtyard homes (Nalukettu), modern tropical villas, and KMBR 2019 compliant architectural blueprints with AutoCAD DWG & 3D BIM packages across Kerala, Tamil Nadu, and Karnataka.",
   alternates: {
     canonical: "https://southernarchitecture.in/designs",
   },

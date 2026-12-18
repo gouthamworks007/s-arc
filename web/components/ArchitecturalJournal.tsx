@@ -6,6 +6,7 @@ import Link from "next/link";
 import { ArrowRight, Plus, CheckCircle2, Home, ChevronLeft, ChevronRight, Maximize, Bed } from "lucide-react";
 import { motion } from "framer-motion";
 import { useProjects } from "@/lib/projectsContext";
+import { matchesArchitecturalStyle } from "@/lib/plan-matching";
 
 export interface HouseCategory {
   id: string;
@@ -160,11 +161,7 @@ export default function ArchitecturalJournal({ articles }: ArchitecturalJournalP
 
   const publishedProjects = projects.filter((p) => p.status !== "draft");
   const getLiveStyleCount = (styleParam: string) =>
-    publishedProjects.filter(
-      (p) =>
-        (p.style || "").toLowerCase().includes(styleParam.toLowerCase()) ||
-        styleParam.toLowerCase().includes((p.style || "").toLowerCase())
-    ).length;
+    publishedProjects.filter((p) => matchesArchitecturalStyle(p, styleParam)).length;
 
   // Mobile Carousel State & Navigation
   const mobileScrollRef = useRef<HTMLDivElement>(null);

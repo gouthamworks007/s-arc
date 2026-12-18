@@ -365,6 +365,32 @@ export function evaluatePlanCompatibility(
   };
 }
 
+const STYLE_KEYWORD_MAP: Record<string, string[]> = {
+  courtyard: ["courtyard", "nadumuttam", "vernacular", "pavilion", "brick"],
+  traditional: ["traditional", "vernacular", "nalukettu", "courtyard", "pitched"],
+  "modern tropical": ["tropical", "modern tropical", "tropical modernism"],
+  contemporary: ["contemporary", "ridge", "cantilever", "modernism"],
+  minimalist: ["minimal", "linear", "compact", "brick", "brutalism"],
+  mediterranean: ["mediterranean", "coastal", "stucco", "villa"],
+};
+
+/**
+ * Matches a project against a UI style filter using canonical keywords and descriptive semantics.
+ */
+export function matchesArchitecturalStyle(
+  project: Pick<ArchitecturalProject, "style" | "name" | "description">,
+  filterStyle: string
+): boolean {
+  if (!filterStyle || filterStyle === "All") return true;
+  const target = filterStyle.trim().toLowerCase();
+  const haystack = `${project.style || ""} ${project.name || ""} ${project.description || ""}`.toLowerCase();
+  if (haystack.includes(target) || target.includes((project.style || "").trim().toLowerCase())) {
+    return true;
+  }
+  const aliases = STYLE_KEYWORD_MAP[target];
+  return aliases ? aliases.some((kw) => haystack.includes(kw)) : false;
+}
+
 /**
  * Ranks all available architectural projects against the measured plot
  */

@@ -543,7 +543,7 @@ Host: https://southernarchitecture.in
       const urls: Array<{ loc: string; priority: string; freq: string; lastmod: string }> = [
         { loc: "https://southernarchitecture.in/", priority: "1.0", freq: "daily", lastmod: now },
         { loc: "https://southernarchitecture.in/designs", priority: "0.95", freq: "daily", lastmod: now },
-        { loc: "https://southernarchitecture.in/plot-intelligence", priority: "0.90", freq: "weekly", lastmod: now },
+        { loc: "https://southernarchitecture.in/plot-my-land", priority: "0.95", freq: "weekly", lastmod: now },
         { loc: "https://southernarchitecture.in/architects", priority: "0.90", freq: "weekly", lastmod: now },
         { loc: "https://southernarchitecture.in/styles", priority: "0.80", freq: "weekly", lastmod: now },
         { loc: "https://southernarchitecture.in/faq", priority: "0.70", freq: "monthly", lastmod: now },
@@ -695,6 +695,7 @@ ${urls.map((u) => `  <url>
 
     const host = request.headers.get("x-forwarded-host") || request.headers.get("host") || url.host;
     const protocol = request.headers.get("x-forwarded-proto") || (host.includes("localhost") ? "http" : "https");
+    const isLocalhostHost = host.startsWith("localhost") || host.startsWith("127.0.0.1");
     const baseUrl = env.NEXT_PUBLIC_APP_URL || `${protocol}://${host}`;
 
     // -------------------------------------------------------------
@@ -712,7 +713,10 @@ ${urls.map((u) => `  <url>
       const stateCookieVal = btoa(statePayload).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
       if (!googleClientId) {
-        // Fallback to dev chooser
+        if (!isLocalhostHost) {
+          return Response.redirect(`${baseUrl}/login?error=google_oauth_unavailable`, 302);
+        }
+        // Fallback to dev chooser on localhost development only
         const devUrl = new URL(`${baseUrl}/login/google-dev`);
         devUrl.searchParams.set("intent", intent);
         devUrl.searchParams.set("redirect", redirectTarget);
@@ -816,6 +820,9 @@ ${urls.map((u) => `  <url>
           return Response.redirect(`${baseUrl}/login?error=google_auth_failed`, 302);
         }
       } else if (simulatedParam) {
+        if (!isLocalhostHost || googleClientId || googleClientSecret) {
+          return Response.redirect(`${baseUrl}/login?error=simulated_auth_disabled`, 302);
+        }
         try {
           const parsed = JSON.parse(atob(simulatedParam.replace(/-/g, "+").replace(/_/g, "/")));
           if (parsed && parsed.email) {

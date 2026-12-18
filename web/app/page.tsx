@@ -7,6 +7,7 @@ import Link from "next/link";
 import Navbar from "@/components/Navbar";
 import Hero from "@/components/Hero";
 import SmartSearch from "@/components/SmartSearch";
+import HowItWorks from "@/components/HowItWorks";
 import NetworkCarousel from "@/components/NetworkCarousel";
 import ArchitecturalJournal from "@/components/ArchitecturalJournal";
 import PreFooterBanner from "@/components/PreFooterBanner";
@@ -62,7 +63,10 @@ export default function HomePage() {
       {/* 3. Smart Design Search (What Are We Building On?) */}
       <SmartSearch onSearch={handleSearch} />
 
-      {/* 4. Explore the S-ARC Network Carousel */}
+      {/* 4. Transparent 3-Step Flow & Buyer Assurance */}
+      <HowItWorks />
+
+      {/* 5. Explore the S-ARC Network Carousel */}
       <NetworkCarousel />
 
       {/* 5. Architectural Journal (House Typologies) */}

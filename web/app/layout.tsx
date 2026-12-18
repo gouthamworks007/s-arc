@@ -7,6 +7,7 @@ import { AuthProvider } from "@/lib/authContext";
 import CompareModal from "@/components/CompareModal";
 import ShortlistFloatingBar from "@/components/ShortlistFloatingBar";
 import MobileBottomNav from "@/components/MobileBottomNav";
+import StickyWhatsApp from "@/components/StickyWhatsApp";
 import MaintenanceGate from "@/components/MaintenanceGate";
 
 // Header Font: Cormorant Garamond
@@ -289,6 +290,7 @@ export default function RootLayout({
                 <CompareModal />
                 <ShortlistFloatingBar />
                 <MobileBottomNav />
+                <StickyWhatsApp />
               </MaintenanceGate>
             </SavedProjectsProvider>
           </ProjectsProvider>

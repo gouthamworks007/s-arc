@@ -45,6 +45,26 @@ function GoogleDevChooserContent() {
   const [customName, setCustomName] = useState("");
   const [customEmail, setCustomEmail] = useState("");
   const [showCustom, setShowCustom] = useState(false);
+  const [isLocalDev, setIsLocalDev] = useState(false);
+
+  React.useEffect(() => {
+    if (typeof window !== "undefined") {
+      const host = window.location.hostname;
+      if (host === "localhost" || host === "127.0.0.1") {
+        setIsLocalDev(true);
+      } else {
+        router.replace("/login");
+      }
+    }
+  }, [router]);
+
+  if (!isLocalDev) {
+    return (
+      <div className="min-h-screen bg-[#FDFBF7] flex items-center justify-center text-xs font-sans text-stone-500">
+        Redirecting to sign in...
+      </div>
+    );
+  }
 
   const handleSelectAccount = (account: { name: string; email: string; avatar?: string }) => {
     const simPayload = JSON.stringify({
