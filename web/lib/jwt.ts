@@ -5,6 +5,7 @@ import { UserRole, UserSubRole } from "./types";
 const TOKEN_COOKIE_NAME = "sarc_session_token";
 const TOKEN_ISSUER = "s-arc-platform";
 const TOKEN_AUDIENCE = "s-arc-users";
+const OTP_TOKEN_AUDIENCE = "s-arc-otp-verify";
 
 /**
  * Validates and retrieves the JWT secret key.
@@ -150,3 +151,50 @@ export function getClearCookieConfig() {
 }
 
 export const AUTH_COOKIE_NAME = TOKEN_COOKIE_NAME;
+
+export interface OtpTokenPayload {
+  email: string;
+  phone: string;
+  channel: "whatsapp" | "email";
+  whatsappExists: boolean;
+}
+
+export async function createOtpVerificationToken(payload: OtpTokenPayload): Promise<string> {
+  const secretKey = getSecretKey();
+  return await new SignJWT({
+    purpose: "signup_otp",
+    email: payload.email.toLowerCase().trim(),
+    phone: payload.phone,
+    channel: payload.channel,
+    whatsappExists: Boolean(payload.whatsappExists),
+  })
+    .setProtectedHeader({ alg: "HS256", typ: "JWT" })
+    .setIssuer(TOKEN_ISSUER)
+    .setAudience(OTP_TOKEN_AUDIENCE)
+    .setIssuedAt()
+    .setExpirationTime("15m")
+    .sign(secretKey);
+}
+
+export async function verifyOtpVerificationToken(token: string): Promise<OtpTokenPayload | null> {
+  if (!token || typeof token !== "string") return null;
+  try {
+    const secretKey = getSecretKey();
+    const { payload } = await jwtVerify(token, secretKey, {
+      algorithms: ["HS256"],
+      issuer: TOKEN_ISSUER,
+      audience: OTP_TOKEN_AUDIENCE,
+    });
+    if (payload.purpose !== "signup_otp" || typeof payload.email !== "string") {
+      return null;
+    }
+    return {
+      email: payload.email.toLowerCase(),
+      phone: String(payload.phone || ""),
+      channel: payload.channel === "whatsapp" ? "whatsapp" : "email",
+      whatsappExists: Boolean(payload.whatsappExists),
+    };
+  } catch {
+    return null;
+  }
+}

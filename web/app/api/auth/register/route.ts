@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createSessionToken, getSessionCookieConfig } from "@/lib/jwt";
+import { createSessionToken, getSessionCookieConfig, verifyOtpVerificationToken } from "@/lib/jwt";
 import { d1 } from "@/lib/d1";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import bcrypt from "bcryptjs";
@@ -40,6 +40,7 @@ export async function POST(req: NextRequest) {
       portfolioUrl,
       plotDetails,
       contractorDetails,
+      verificationToken,
     } = body;
 
     // 2. Input Validation
@@ -58,6 +59,32 @@ export async function POST(req: NextRequest) {
     }
 
     const cleanEmail = email.trim().toLowerCase();
+
+    if (!verificationToken || typeof verificationToken !== "string") {
+      return NextResponse.json(
+        { error: "Please verify your WhatsApp number or email with a 6-digit OTP before continuing." },
+        { status: 403 }
+      );
+    }
+
+    const otpProof = await verifyOtpVerificationToken(verificationToken);
+    if (!otpProof || otpProof.email !== cleanEmail) {
+      return NextResponse.json(
+        { error: "Your OTP verification expired or does not match this email address. Please verify again." },
+        { status: 403 }
+      );
+    }
+
+    if (phone) {
+      const normalizedDigits = String(phone).replace(/\D/g, "");
+      const canonicalPhone = normalizedDigits.length === 10 ? `91${normalizedDigits}` : normalizedDigits;
+      if (otpProof.phone && canonicalPhone !== otpProof.phone) {
+        return NextResponse.json(
+          { error: "Mobile number does not match the verified OTP. Please verify again." },
+          { status: 403 }
+        );
+      }
+    }
 
     if (!EMAIL_REGEX.test(cleanEmail) || cleanEmail.length > 254) {
       return NextResponse.json(
