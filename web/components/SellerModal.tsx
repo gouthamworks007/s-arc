@@ -6,6 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { X, CheckCircle2, ArrowRight, ShieldCheck, AlertCircle, Loader2, Lock } from "lucide-react";
 import { useAuth } from "@/lib/authContext";
+import OtpVerificationBox from "@/components/auth/OtpVerificationBox";
 
 const sellerSchema = z.object({
   fullName: z.string().min(3, "Full name must be at least 3 characters"),
@@ -37,10 +38,14 @@ export default function SellerModal({ isOpen, onClose }: SellerModalProps) {
   const [submitted, setSubmitted] = useState(false);
   const [submittedCoa, setSubmittedCoa] = useState("");
   const [serverError, setServerError] = useState<string | null>(null);
+  const [verificationToken, setVerificationToken] = useState<string | null>(null);
+  const [verifiedChannel, setVerifiedChannel] = useState<"whatsapp" | "email" | null>(null);
+  const [otpError, setOtpError] = useState<string | null>(null);
 
   const {
     register,
     handleSubmit,
+    watch,
     formState: { errors, isSubmitting },
     reset,
     setError,
@@ -91,10 +96,14 @@ export default function SellerModal({ isOpen, onClose }: SellerModalProps) {
   const onSubmit = async (data: SellerFormValues) => {
     setServerError(null);
 
-    // If unauthenticated, ensure password was supplied
+    // If unauthenticated, ensure password was supplied and OTP verified
     if (!isLoggedIn) {
       if (!data.password || data.password.length < 6) {
         setError("password", { message: "Password must be at least 6 characters long." });
+        return;
+      }
+      if (!verificationToken) {
+        setOtpError("Please verify your WhatsApp number or email with the 6-digit OTP first.");
         return;
       }
     }
@@ -147,6 +156,7 @@ export default function SellerModal({ isOpen, onClose }: SellerModalProps) {
             studioName: data.studioName.trim(),
             phone: data.phone.trim(),
             location: data.city.trim(),
+            verificationToken,
           }),
         });
 
@@ -167,9 +177,16 @@ export default function SellerModal({ isOpen, onClose }: SellerModalProps) {
   const handleClose = () => {
     setSubmitted(false);
     setServerError(null);
+    setVerificationToken(null);
+    setVerifiedChannel(null);
+    setOtpError(null);
     reset();
     onClose();
   };
+
+  const watchedEmail = watch("email") || "";
+  const watchedPhone = watch("phone") || "";
+  const watchedName = watch("fullName") || "";
 
   return (
     <div
@@ -375,6 +392,26 @@ export default function SellerModal({ isOpen, onClose }: SellerModalProps) {
                   )}
                 </div>
               </div>
+
+              {!isLoggedIn && (
+                <OtpVerificationBox
+                  email={watchedEmail}
+                  phone={watchedPhone}
+                  name={watchedName}
+                  verificationToken={verificationToken}
+                  verifiedChannel={verifiedChannel}
+                  onVerified={(token, channel) => {
+                    setVerificationToken(token);
+                    setVerifiedChannel(channel);
+                    setOtpError(null);
+                  }}
+                  onResetVerification={() => {
+                    setVerificationToken(null);
+                    setVerifiedChannel(null);
+                  }}
+                  externalError={otpError}
+                />
+              )}
 
               {/* Portfolio URL */}
               <div>

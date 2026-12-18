@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/lib/authContext";
 import GoogleAuthButton from "@/components/auth/GoogleAuthButton";
+import OtpVerificationBox from "@/components/auth/OtpVerificationBox";
 
 type PersonaType = "homeowner" | "architect" | "contractor";
 
@@ -171,6 +172,8 @@ function SignupContent() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [step1Errors, setStep1Errors] = useState<Record<string, string>>({});
   const [signupSuccess, setSignupSuccess] = useState(false);
+  const [verificationToken, setVerificationToken] = useState<string | null>(null);
+  const [verifiedChannel, setVerifiedChannel] = useState<"whatsapp" | "email" | null>(null);
 
   // Handle Step 1 Validation & Proceed to Step 2
   const handleProceedToStep2 = (e: React.FormEvent) => {
@@ -187,6 +190,9 @@ function SignupContent() {
     const cleanPhone = phone.trim().replace(/\s+/g, "");
     if (!cleanPhone || cleanPhone.length < 10) {
       errors.phone = "Please enter a valid 10-digit mobile number";
+    }
+    if (!verificationToken) {
+      errors.otp = "Please verify your WhatsApp number or email with the 6-digit OTP first.";
     }
     if (!password || password.length < 6) {
       errors.password = "Password must be at least 6 characters long";
@@ -293,6 +299,7 @@ function SignupContent() {
         password,
         role: "user",
         subRole: selectedPersona,
+        verificationToken,
       };
 
       if (selectedPersona === "homeowner") {
@@ -531,6 +538,30 @@ function SignupContent() {
                       )}
                     </div>
                   </div>
+
+                  {/* WhatsApp / Email OTP Verification */}
+                  <OtpVerificationBox
+                    email={email}
+                    phone={phone}
+                    name={fullName}
+                    verificationToken={verificationToken}
+                    verifiedChannel={verifiedChannel}
+                    onVerified={(token, channel) => {
+                      setVerificationToken(token);
+                      setVerifiedChannel(channel);
+                      setStep1Errors((prev) => {
+                        if (!prev.otp) return prev;
+                        const next = { ...prev };
+                        delete next.otp;
+                        return next;
+                      });
+                    }}
+                    onResetVerification={() => {
+                      setVerificationToken(null);
+                      setVerifiedChannel(null);
+                    }}
+                    externalError={step1Errors.otp || null}
+                  />
 
                   {/* Password & Confirm Password Grid */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">

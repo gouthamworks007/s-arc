@@ -29,3 +29,4 @@ name = "EMAIL"
 
 [vars]
 NEXT_PUBLIC_APP_URL = "https://southernarchitecture.in"
+WA_BOT_URL = "https://wa.southernarchitecture.in"

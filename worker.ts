@@ -24,6 +24,8 @@ export interface Env {
   NEXT_PUBLIC_APP_URL?: string;
   RESEND_API_KEY?: string;
   BREVO_API_KEY?: string;
+  WA_BOT_URL?: string;
+  WA_BOT_API_KEY?: string;
 }
 
 const STUDIO_EMAIL = "contact@southernarchitecture.in";
@@ -138,6 +140,54 @@ async function sendPlatformEmail(
 }
 
 const DEFAULT_JWT_SECRET = "s-arc-secure-production-jwt-key-2026-south-arch";
+
+function normalizePhoneDigits(raw: string): string {
+  const digits = String(raw || "").replace(/\D/g, "");
+  if (digits.length === 10) return `91${digits}`;
+  return digits;
+}
+
+function maskPhoneDigits(digits: string): string {
+  if (digits.length <= 4) return digits;
+  const cc = digits.startsWith("91") && digits.length >= 12 ? "+91 " : "+";
+  const local = digits.startsWith("91") && digits.length >= 12 ? digits.slice(2) : digits;
+  return `${cc}${"•".repeat(Math.max(2, local.length - 4))}${local.slice(-4)}`;
+}
+
+function generateSixDigitOtp(): string {
+  const buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  return String((buf[0] % 900000) + 100000);
+}
+
+async function hashOtpCode(email: string, otp: string, env: Env): Promise<string> {
+  const secret = env.JWT_SECRET || DEFAULT_JWT_SECRET;
+  const payload = new TextEncoder().encode(`${email}:${otp}:${secret}`);
+  const digest = await crypto.subtle.digest("SHA-256", payload);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function ensureOtpTable(env: Env): Promise<void> {
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS otp_verifications (
+      id TEXT PRIMARY KEY,
+      email TEXT NOT NULL,
+      phone TEXT NOT NULL,
+      code_hash TEXT NOT NULL,
+      channel TEXT NOT NULL,
+      whatsapp_exists INTEGER DEFAULT 0,
+      attempts INTEGER DEFAULT 0,
+      expires_at INTEGER NOT NULL,
+      verified_at INTEGER,
+      created_at INTEGER NOT NULL
+    )`
+  ).run();
+  await env.DB.prepare(
+    `CREATE INDEX IF NOT EXISTS idx_otp_email_created ON otp_verifications(email, created_at)`
+  ).run();
+}
 
 // -------------------------------------------------------------
 // S-ARC LIVE SECURITY & SAFETY ENGINE
@@ -1587,6 +1637,292 @@ ${urls.map((u) => `  <url>
     }
 
     // -------------------------------------------------------------
+    // 8b. POST /api/auth/otp/send - Send OTP via WhatsApp or Email Fallback
+    // -------------------------------------------------------------
+    if (url.pathname === "/api/auth/otp/send" && request.method === "POST") {
+      const clientIp = request.headers.get("cf-connecting-ip") || "anonymous";
+      const rate = checkRateLimit(clientIp, "otp_send", 8, 60);
+      if (!rate.allowed) {
+        return Response.json(
+          { error: `Too many OTP requests. Please wait ${rate.retryAfter} seconds.` },
+          { status: 429, headers: { "Retry-After": String(rate.retryAfter) } }
+        );
+      }
+
+      try {
+        const body: any = await request.json().catch(() => ({}));
+        const cleanEmail = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+        const cleanName = typeof body.name === "string" ? body.name.trim() : "";
+        const rawPhone = typeof body.phone === "string" ? body.phone.trim() : "";
+        const phoneDigits = normalizePhoneDigits(rawPhone);
+
+        if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+          return Response.json({ error: "Please enter a valid email address first." }, { status: 400 });
+        }
+        if (phoneDigits.length < 11 || phoneDigits.length > 15) {
+          return Response.json(
+            { error: "Please enter a valid 10-digit Indian or international mobile number." },
+            { status: 400 }
+          );
+        }
+
+        const existing = await env.DB.prepare("SELECT id FROM users WHERE lower(email) = lower(?) LIMIT 1")
+          .bind(cleanEmail)
+          .first<any>();
+        if (existing) {
+          return Response.json(
+            { error: "An account with this email address already exists. Please sign in." },
+            { status: 409 }
+          );
+        }
+
+        await ensureOtpTable(env);
+
+        const now = Date.now();
+        const recent = await env.DB.prepare(
+          "SELECT created_at FROM otp_verifications WHERE email = ? ORDER BY created_at DESC LIMIT 1"
+        )
+          .bind(cleanEmail)
+          .first<{ created_at: number }>();
+
+        if (recent && now - Number(recent.created_at) < 25_000) {
+          const waitSec = Math.ceil((25_000 - (now - Number(recent.created_at))) / 1000);
+          return Response.json(
+            { error: `Please wait ${waitSec} seconds before requesting another code.`, retryAfter: waitSec },
+            { status: 429, headers: { "Retry-After": String(waitSec) } }
+          );
+        }
+
+        const otp = generateSixDigitOtp();
+        const codeHash = await hashOtpCode(cleanEmail, otp, env);
+        const otpId = `otp-${crypto.randomUUID()}`;
+        const expiresAt = now + 10 * 60 * 1000;
+
+        let whatsappExists = false;
+        let whatsappSent = false;
+        let waReason = "whatsapp_not_configured";
+
+        if (env.WA_BOT_URL && env.WA_BOT_API_KEY) {
+          try {
+            const waBase = env.WA_BOT_URL.replace(/\/+$/, "");
+            const waResp = await fetch(`${waBase}/api/otp/send`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "X-API-Key": env.WA_BOT_API_KEY,
+              },
+              body: JSON.stringify({ phone: phoneDigits, otp }),
+              signal: AbortSignal.timeout(15000),
+            });
+            if (waResp.ok) {
+              const waData: any = await waResp.json().catch(() => ({}));
+              whatsappExists = Boolean(waData.exists);
+              whatsappSent = Boolean(waData.sent);
+              waReason = String(waData.reason || (whatsappSent ? "sent" : "not_sent"));
+            } else {
+              waReason = `gateway_http_${waResp.status}`;
+            }
+          } catch (waErr: any) {
+            waReason = waErr?.message || "whatsapp_gateway_unreachable";
+          }
+        }
+
+        if (whatsappExists && whatsappSent) {
+          await env.DB.prepare(
+            `INSERT INTO otp_verifications (id, email, phone, code_hash, channel, whatsapp_exists, attempts, expires_at, created_at)
+             VALUES (?, ?, ?, ?, 'whatsapp', 1, 0, ?, ?)`
+          )
+            .bind(otpId, cleanEmail, phoneDigits, codeHash, expiresAt, now)
+            .run();
+
+          return Response.json({
+            success: true,
+            channel: "whatsapp",
+            whatsappExists: true,
+            target: maskPhoneDigits(phoneDigits),
+            expiresInSeconds: 600,
+            message: `We found WhatsApp on ${maskPhoneDigits(phoneDigits)} and sent your 6-digit OTP there.`,
+          });
+        }
+
+        // Fallback: number is not registered on WhatsApp (or gateway offline) -> verify via Email OTP
+        const greeting = cleanName ? `Hi ${escapeHtml(cleanName)},` : "Hello,";
+        const reasonNote = whatsappExists
+          ? "WhatsApp delivery is temporarily unavailable, so we sent this code to verify your email address instead."
+          : "The phone number entered is not active on WhatsApp, so please verify your email address using this code.";
+
+        const emailSend = await sendPlatformEmail(env, {
+          to: cleanEmail,
+          subject: `${otp} is your S-ARC verification code`,
+          html: `
+            <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 520px; margin: 0 auto; padding: 32px 24px; background: #faf9f6; border: 1px solid #eae5dc; border-radius: 16px; color: #1c1917;">
+              <p style="font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: #9a5b32; margin: 0 0 12px;">S-ARC • Southern Architecture</p>
+              <h1 style="font-size: 22px; font-weight: 500; margin: 0 0 12px; color: #1c1917;">Verify your email address</h1>
+              <p style="font-size: 14px; line-height: 1.6; color: #57534e; margin: 0 0 16px;">${greeting}<br/>${escapeHtml(reasonNote)}</p>
+              <div style="background: #ffffff; border: 1px solid #e7e2d8; border-radius: 12px; padding: 18px; text-align: center; margin: 20px 0;">
+                <span style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 30px; font-weight: 700; letter-spacing: 0.28em; color: #1c1917;">${otp}</span>
+              </div>
+              <p style="font-size: 12px; color: #78716c; margin: 0;">This code expires in 10 minutes. If you didn't request this on southernarchitecture.in, you can safely ignore this email.</p>
+            </div>
+          `,
+          text: `Your S-ARC verification code is ${otp}. ${reasonNote} Valid for 10 minutes.`,
+        });
+
+        if (!emailSend.ok) {
+          console.error("OTP email fallback failed:", waReason, emailSend.error);
+          return Response.json(
+            {
+              error:
+                "Could not deliver verification code via WhatsApp or email right now. Please try again in a moment.",
+            },
+            { status: 502 }
+          );
+        }
+
+        await env.DB.prepare(
+          `INSERT INTO otp_verifications (id, email, phone, code_hash, channel, whatsapp_exists, attempts, expires_at, created_at)
+           VALUES (?, ?, ?, ?, 'email', ?, 0, ?, ?)`
+        )
+          .bind(otpId, cleanEmail, phoneDigits, codeHash, whatsappExists ? 1 : 0, expiresAt, now)
+          .run();
+
+        return Response.json({
+          success: true,
+          channel: "email",
+          whatsappExists,
+          target: cleanEmail,
+          expiresInSeconds: 600,
+          message: whatsappExists
+            ? `WhatsApp delivery is temporarily unavailable, so we sent a 6-digit verification code to ${cleanEmail}.`
+            : `This mobile number isn't on WhatsApp, so we sent a 6-digit verification code to ${cleanEmail} to verify your email.`,
+        });
+      } catch (err: any) {
+        return Response.json({ error: "Failed to send verification code: " + (err?.message || "Unknown error") }, { status: 500 });
+      }
+    }
+
+    // -------------------------------------------------------------
+    // 8c. POST /api/auth/otp/verify - Verify 6-digit OTP & Mint Signup Proof JWT
+    // -------------------------------------------------------------
+    if (url.pathname === "/api/auth/otp/verify" && request.method === "POST") {
+      const clientIp = request.headers.get("cf-connecting-ip") || "anonymous";
+      const rate = checkRateLimit(clientIp, "otp_verify", 15, 60);
+      if (!rate.allowed) {
+        return Response.json(
+          { error: `Too many verification attempts. Please wait ${rate.retryAfter} seconds.` },
+          { status: 429, headers: { "Retry-After": String(rate.retryAfter) } }
+        );
+      }
+
+      try {
+        const body: any = await request.json().catch(() => ({}));
+        const cleanEmail = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+        const phoneDigits = normalizePhoneDigits(typeof body.phone === "string" ? body.phone : "");
+        const cleanOtp = typeof body.otp === "string" ? body.otp.replace(/\D/g, "") : "";
+
+        if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+          return Response.json({ error: "Valid email address is required." }, { status: 400 });
+        }
+        if (cleanOtp.length !== 6) {
+          return Response.json({ error: "Please enter the 6-digit verification code." }, { status: 400 });
+        }
+
+        await ensureOtpTable(env);
+
+        const row = await env.DB.prepare(
+          `SELECT id, phone, code_hash, channel, whatsapp_exists, attempts, expires_at
+           FROM otp_verifications
+           WHERE email = ? AND verified_at IS NULL
+           ORDER BY created_at DESC
+           LIMIT 1`
+        )
+          .bind(cleanEmail)
+          .first<{
+            id: string;
+            phone: string;
+            code_hash: string;
+            channel: string;
+            whatsapp_exists: number;
+            attempts: number;
+            expires_at: number;
+          }>();
+
+        if (!row) {
+          return Response.json(
+            { error: "No active verification code found. Please request a new code." },
+            { status: 400 }
+          );
+        }
+
+        const now = Date.now();
+        if (now > Number(row.expires_at)) {
+          return Response.json(
+            { error: "This verification code has expired. Please request a new code." },
+            { status: 400 }
+          );
+        }
+
+        if (Number(row.attempts) >= 5) {
+          return Response.json(
+            { error: "Too many incorrect attempts. Please request a new verification code." },
+            { status: 429 }
+          );
+        }
+
+        if (phoneDigits && row.phone !== phoneDigits) {
+          return Response.json(
+            { error: "Mobile number changed after OTP was sent. Please request a new code." },
+            { status: 400 }
+          );
+        }
+
+        const candidateHash = await hashOtpCode(cleanEmail, cleanOtp, env);
+        if (candidateHash !== row.code_hash) {
+          await env.DB.prepare("UPDATE otp_verifications SET attempts = attempts + 1 WHERE id = ?")
+            .bind(row.id)
+            .run();
+          const remaining = Math.max(0, 4 - Number(row.attempts));
+          return Response.json(
+            {
+              error:
+                remaining > 0
+                  ? `Invalid verification code. ${remaining} attempt${remaining === 1 ? "" : "s"} remaining.`
+                  : "Invalid verification code. Please request a new code.",
+            },
+            { status: 400 }
+          );
+        }
+
+        await env.DB.prepare("UPDATE otp_verifications SET verified_at = ? WHERE id = ?")
+          .bind(now, row.id)
+          .run();
+
+        const verificationToken = await new SignJWT({
+          purpose: "signup_otp",
+          email: cleanEmail,
+          phone: row.phone,
+          channel: row.channel,
+          whatsappExists: Boolean(row.whatsapp_exists),
+        })
+          .setProtectedHeader({ alg: "HS256" })
+          .setIssuedAt()
+          .setExpirationTime("15m")
+          .setIssuer("s-arc-platform")
+          .setAudience("s-arc-otp-verify")
+          .sign(getJwtKey(env));
+
+        return Response.json({
+          verified: true,
+          verificationToken,
+          channel: row.channel,
+          whatsappExists: Boolean(row.whatsapp_exists),
+        });
+      } catch (err: any) {
+        return Response.json({ error: "OTP verification failed: " + (err?.message || "Unknown error") }, { status: 500 });
+      }
+    }
+
+    // -------------------------------------------------------------
     // 9. POST /api/auth/register - Email/Password Account Registration
     // -------------------------------------------------------------
     if (url.pathname === "/api/auth/register" && request.method === "POST") {
@@ -1601,7 +1937,7 @@ ${urls.map((u) => `  <url>
 
       try {
         const body: any = await request.json().catch(() => ({}));
-        const { name, email, password, subRole = "homeowner", coaNumber, studioName, phone, location, plotDetails, contractorDetails } = body;
+        const { name, email, password, subRole = "homeowner", coaNumber, studioName, phone, location, plotDetails, contractorDetails, verificationToken } = body;
         if (!name || typeof name !== "string" || !name.trim()) {
           return Response.json({ error: "Full name is required." }, { status: 400 });
         }
@@ -1612,6 +1948,42 @@ ${urls.map((u) => `  <url>
           return Response.json({ error: "Password must be at least 6 characters." }, { status: 400 });
         }
         const cleanEmail = email.trim().toLowerCase();
+
+        if (!verificationToken || typeof verificationToken !== "string") {
+          return Response.json(
+            { error: "Please verify your WhatsApp number or email with a 6-digit OTP before continuing." },
+            { status: 403 }
+          );
+        }
+
+        let verifiedChannel = "email";
+        let verifiedPhone = "";
+        try {
+          const { payload } = await jwtVerify(verificationToken, getJwtKey(env), {
+            issuer: "s-arc-platform",
+            audience: "s-arc-otp-verify",
+          });
+          if (payload.purpose !== "signup_otp" || String(payload.email || "").toLowerCase() !== cleanEmail) {
+            return Response.json(
+              { error: "Verification token does not match this email address. Please verify again." },
+              { status: 403 }
+            );
+          }
+          verifiedChannel = String(payload.channel || "email");
+          verifiedPhone = String(payload.phone || "");
+          if (phone && normalizePhoneDigits(String(phone)) !== verifiedPhone) {
+            return Response.json(
+              { error: "Mobile number does not match the verified OTP. Please verify again." },
+              { status: 403 }
+            );
+          }
+        } catch {
+          return Response.json(
+            { error: "Your verification session expired or is invalid. Please request a new OTP." },
+            { status: 403 }
+          );
+        }
+
         const existing = await env.DB.prepare("SELECT id FROM users WHERE lower(email) = lower(?) LIMIT 1").bind(cleanEmail).first<any>();
         if (existing) {
           return Response.json({ error: "An account with this email address already exists. Please sign in." }, { status: 409 });
@@ -1679,6 +2051,7 @@ ${urls.map((u) => `  <url>
 
         return new Response(JSON.stringify({
           success: true,
+          verificationChannel: verifiedChannel,
           user: {
             id: newId,
             name: name.trim(),
