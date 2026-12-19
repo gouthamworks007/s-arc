@@ -941,11 +941,7 @@ ${urls.map((u) => `  <url>
 
   // Only intercept /api/ requests; everything else is served by Cloudflare Static Assets
   if (!url.pathname.startsWith("/api/")) {
-    const staticAssetRes = await env.ASSETS.fetch(request);
-    if ((staticAssetRes.headers.get("content-type") || "").includes("text/html")) {
-      return new Response("Not Found", { status: 404 });
-    }
-    return staticAssetRes;
+    return env.ASSETS.fetch(request);
   }
 
     const host = request.headers.get("x-forwarded-host") || request.headers.get("host") || url.host;
