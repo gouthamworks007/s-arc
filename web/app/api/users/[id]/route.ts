@@ -6,7 +6,14 @@ export async function GET(
   req: NextRequest,
   { params }: { params: { id: string } }
 ) {
+  const { user: authUser, errorResponse } = await authenticateRequest(req);
+  if (errorResponse || !authUser) {
+    return errorResponse || NextResponse.json({ error: "Authentication required" }, { status: 401 });
+  }
   const { id } = params;
+  if (authUser.role !== "admin" && authUser.id !== id) {
+    return NextResponse.json({ error: "Forbidden: You cannot access another user's private profile." }, { status: 403 });
+  }
 
   try {
     const user = await d1.first(
@@ -93,15 +100,9 @@ export async function PATCH(
     }
 
     const studioName = body.studio_name ?? body.studioName;
-    if (typeof studioName === "string") {
+    if (typeof studioName === "string" && (isAdmin || existingUser.sub_role === "architect" || existingUser.sub_role === "contractor")) {
       updateClauses.push("studio_name = ?");
       queryParams.push(studioName.trim().slice(0, 120));
-    }
-
-    const coaNumber = body.coa_number ?? body.coaNumber;
-    if (typeof coaNumber === "string") {
-      updateClauses.push("coa_number = ?");
-      queryParams.push(coaNumber.trim().toUpperCase().slice(0, 50));
     }
 
     if (typeof body.phone === "string") {
@@ -125,20 +126,18 @@ export async function PATCH(
       queryParams.push(body.bio.trim().slice(0, 2000));
     }
 
-    const subRole = body.sub_role ?? body.subRole;
-    if (typeof subRole === "string" && ["homeowner", "architect", "contractor"].includes(subRole)) {
-      updateClauses.push("sub_role = ?");
-      queryParams.push(subRole);
-    }
-
-    const reviewNotes = body.review_notes ?? body.reviewNotes;
-    if (typeof reviewNotes === "string") {
-      updateClauses.push("review_notes = ?");
-      queryParams.push(reviewNotes);
-    }
-
     // Admin-only fields
     if (isAdmin) {
+      const coaNumber = body.coa_number ?? body.coaNumber;
+      if (typeof coaNumber === "string") {
+        updateClauses.push("coa_number = ?");
+        queryParams.push(coaNumber.trim().toUpperCase().slice(0, 50));
+      }
+      const subRole = body.sub_role ?? body.subRole;
+      if (typeof subRole === "string" && ["homeowner", "architect", "contractor"].includes(subRole)) {
+        updateClauses.push("sub_role = ?");
+        queryParams.push(subRole);
+      }
       if (body.status && ["active", "suspended", "pending_verification"].includes(body.status)) {
         updateClauses.push("status = ?");
         queryParams.push(body.status);

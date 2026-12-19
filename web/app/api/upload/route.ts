@@ -6,10 +6,10 @@ import path from "path";
 
 export const dynamic = "force-dynamic";
 
-// Allowed extensions per category
+// Allowed extensions per category (SVG intentionally excluded to prevent stored XSS)
 const ALLOWED_EXTENSIONS: Record<string, string[]> = {
-  plans: [".png", ".jpg", ".jpeg", ".webp", ".svg", ".pdf"],
-  imagery: [".png", ".jpg", ".jpeg", ".webp", ".svg"],
+  plans: [".png", ".jpg", ".jpeg", ".webp", ".pdf"],
+  imagery: [".png", ".jpg", ".jpeg", ".webp"],
   cad: [".dwg", ".dxf", ".pdf", ".zip", ".rar", ".bim", ".rvt", ".ifc", ".skp", ".xlsx", ".csv"],
   documents: [".pdf", ".zip", ".dwg", ".dxf", ".docx", ".xlsx"],
 };

@@ -162,7 +162,10 @@ function generateSixDigitOtp(): string {
 }
 
 async function hashOtpCode(email: string, otp: string, env: Env): Promise<string> {
-  const secret = env.JWT_SECRET || DEFAULT_JWT_SECRET;
+  const secret = env.JWT_SECRET?.trim() || (env.NEXT_PUBLIC_APP_URL?.includes("localhost") ? DEFAULT_JWT_SECRET : "");
+  if (!secret) {
+    throw new Error("Server JWT_SECRET is not configured.");
+  }
   const payload = new TextEncoder().encode(`${email}:${otp}:${secret}`);
   const digest = await crypto.subtle.digest("SHA-256", payload);
   return Array.from(new Uint8Array(digest))
@@ -229,13 +232,111 @@ async function sendWhatsAppNotification(
 // S-ARC LIVE SECURITY & SAFETY ENGINE
 // -------------------------------------------------------------
 
-// Whitelisted Origins for Strict CORS Enforcement
-const ALLOWED_ORIGINS = new Set([
+// Whitelisted Origins for Strict CORS Enforcement (production never accepts localhost)
+const PRODUCTION_ORIGINS = new Set([
   "https://southernarchitecture.in",
   "https://www.southernarchitecture.in",
+]);
+const DEV_ORIGINS = new Set([
   "http://localhost:3000",
   "http://127.0.0.1:3000",
 ]);
+
+function isOriginAllowed(origin: string | null, request: Request): boolean {
+  if (!origin) return false;
+  if (PRODUCTION_ORIGINS.has(origin)) return true;
+  const host = new URL(request.url).hostname;
+  if ((host === "localhost" || host === "127.0.0.1") && DEV_ORIGINS.has(origin)) {
+    return true;
+  }
+  return false;
+}
+
+function sanitizeRelativeRedirect(raw: string | null | undefined, fallback: string = "/dashboard"): string {
+  const val = String(raw || "").trim();
+  if (!val || !val.startsWith("/") || val.startsWith("//") || val.startsWith("/\\") || /[\r\n\0]/.test(val)) {
+    return fallback;
+  }
+  return val;
+}
+
+function sanitizeSafeAssetUrl(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const val = raw.trim();
+  if (!val) return null;
+  if (val.startsWith("/") && !val.startsWith("//") && !val.startsWith("/\\") && !/[\r\n\0]/.test(val)) {
+    return val;
+  }
+  try {
+    const parsed = new URL(val);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.toString();
+    }
+  } catch {}
+  return null;
+}
+
+const EXTENSION_TO_MIME: Record<string, string> = {
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".png": "image/png",
+  ".webp": "image/webp",
+  ".avif": "image/avif",
+  ".pdf": "application/pdf",
+  ".dwg": "application/acad",
+  ".dxf": "application/dxf",
+  ".rvt": "application/octet-stream",
+  ".skp": "application/octet-stream",
+  ".bim": "application/octet-stream",
+  ".ifc": "application/x-step",
+  ".zip": "application/zip",
+  ".rar": "application/vnd.rar",
+  ".7z": "application/x-7z-compressed",
+};
+
+const SENSITIVE_ARCHIVE_EXTENSIONS = new Set([".dwg", ".dxf", ".rvt", ".skp", ".bim", ".ifc", ".zip", ".rar", ".7z"]);
+
+function isValidIpLiteral(ip: string): boolean {
+  const clean = ip.trim();
+  const ipv4 = /^(?:\d{1,3}\.){3}\d{1,3}$/;
+  const ipv6 = /^[0-9a-fA-F:]{2,45}$/;
+  return ipv4.test(clean) || (clean.includes(":") && ipv6.test(clean));
+}
+
+async function checkPersistentRateLimit(
+  env: Env,
+  ip: string,
+  action: string,
+  maxRequests: number,
+  windowSeconds: number
+): Promise<{ allowed: boolean; retryAfter?: number }> {
+  const mem = checkRateLimit(ip, action, maxRequests, windowSeconds);
+  if (!mem.allowed) return mem;
+  const now = Date.now();
+  const key = `${ip.slice(0, 64)}:${action}`;
+  const expiresAt = now + windowSeconds * 1000;
+  try {
+    await env.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS rate_limits (key TEXT PRIMARY KEY, count INTEGER NOT NULL, reset_at INTEGER NOT NULL)`
+    ).run();
+    const row = await env.DB.prepare("SELECT count, reset_at FROM rate_limits WHERE key = ? LIMIT 1")
+      .bind(key)
+      .first<{ count: number; reset_at: number }>();
+    if (!row || Number(row.reset_at) < now) {
+      await env.DB.prepare("INSERT OR REPLACE INTO rate_limits (key, count, reset_at) VALUES (?, 1, ?)")
+        .bind(key, expiresAt)
+        .run();
+      return { allowed: true };
+    }
+    if (Number(row.count) >= maxRequests) {
+      return { allowed: false, retryAfter: Math.max(1, Math.ceil((Number(row.reset_at) - now) / 1000)) };
+    }
+    await env.DB.prepare("UPDATE rate_limits SET count = count + 1 WHERE key = ?").bind(key).run();
+    return { allowed: true };
+  } catch {
+    return mem;
+  }
+}
 
 // Whitelisted File Upload Extensions for S-ARC
 const ALLOWED_UPLOAD_EXTENSIONS = new Set([
@@ -311,7 +412,7 @@ async function isMaintenanceModeEnabled(env: Env): Promise<boolean> {
 function getCorsHeaders(request: Request): Headers {
   const headers = new Headers();
   const origin = request.headers.get("Origin");
-  if (origin && ALLOWED_ORIGINS.has(origin)) {
+  if (isOriginAllowed(origin, request) && origin) {
     headers.set("Access-Control-Allow-Origin", origin);
     headers.set("Access-Control-Allow-Credentials", "true");
     headers.set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
@@ -357,7 +458,7 @@ function applySecurityHeaders(request: Request, response: Response): Response {
   // 8. CORS Headers for API requests
   if (url.pathname.startsWith("/api/")) {
     const origin = request.headers.get("Origin");
-    if (origin && ALLOWED_ORIGINS.has(origin)) {
+    if (isOriginAllowed(origin, request) && origin) {
       headers.set("Access-Control-Allow-Origin", origin);
       headers.set("Access-Control-Allow-Credentials", "true");
       headers.set("Vary", "Origin");
@@ -372,7 +473,10 @@ function applySecurityHeaders(request: Request, response: Response): Response {
 }
 
 function getJwtKey(env: Env): Uint8Array {
-  const secret = env.JWT_SECRET || DEFAULT_JWT_SECRET;
+  const secret = env.JWT_SECRET?.trim() || (env.NEXT_PUBLIC_APP_URL?.includes("localhost") ? DEFAULT_JWT_SECRET : "");
+  if (!secret) {
+    throw new Error("JWT_SECRET must be configured in Worker secrets.");
+  }
   return new TextEncoder().encode(secret);
 }
 
@@ -399,13 +503,38 @@ async function authenticateUser(request: Request, env: Env): Promise<any | null>
       issuer: "s-arc-platform",
       audience: "s-arc-users",
     });
+    if (!payload?.id) return null;
+    try {
+      const dbUser = await env.DB.prepare(
+        "SELECT id, name, email, role, sub_role, status, studio_name, coa_number, verification_badge FROM users WHERE id = ? LIMIT 1"
+      )
+        .bind(payload.id)
+        .first<any>();
+      if (dbUser) {
+        if (dbUser.status === "suspended") {
+          return null;
+        }
+        return {
+          ...payload,
+          id: dbUser.id,
+          name: dbUser.name || payload.name,
+          email: dbUser.email || payload.email,
+          role: dbUser.role === "super_admin" ? "admin" : dbUser.role,
+          subRole: dbUser.sub_role || undefined,
+          status: dbUser.status,
+          studioName: dbUser.studio_name || undefined,
+          coaNumber: dbUser.coa_number || undefined,
+          verificationBadge: dbUser.verification_badge || "none",
+        };
+      }
+    } catch {}
     return payload;
   } catch {
     return null;
   }
 }
 
-function formatProjectRow(p: any) {
+function formatProjectRow(p: any, includeSensitive: boolean = false) {
   if (!p) return null;
   let gallery: string[] = [];
   try {
@@ -458,7 +587,7 @@ function formatProjectRow(p: any) {
     image: p.image || "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1600&q=85",
     gallery,
     floorPlanImage: p.floor_plan_image || null,
-    cadFileUrl: p.cad_file_url || null,
+    cadFileUrl: includeSensitive ? (p.cad_file_url || null) : null,
     cadFileName: p.cad_file_name || null,
     cadFileSize: p.cad_file_size || null,
     description: p.description || "",
@@ -674,25 +803,53 @@ ${urls.map((u) => `  <url>
   // 2. Serve uploaded files directly from Cloudflare R2 bucket with hardened security
   if (url.pathname.startsWith("/uploads/")) {
     const rawKey = url.pathname.replace(/^\/uploads\//, "");
-    // Security Defense: Block directory traversal, null bytes, backslashes, and protocol escaping
-    if (rawKey.includes("..") || rawKey.startsWith("/") || rawKey.includes("\\") || rawKey.includes("\0")) {
+    let key = "";
+    try {
+      key = decodeURIComponent(rawKey);
+    } catch {
+      return new Response("Bad Request: Malformed file path", { status: 400 });
+    }
+    // Security Defense: Decode BEFORE checking directory traversal, null bytes, backslashes, or control chars
+    if (!key || key.includes("..") || key.startsWith("/") || key.includes("\\") || /[\x00-\x1f]/.test(key)) {
       return new Response("Forbidden: Invalid file path", { status: 403 });
     }
-    const key = decodeURIComponent(rawKey);
+
+    const dotIdx = key.lastIndexOf(".");
+    const ext = dotIdx !== -1 ? key.slice(dotIdx).toLowerCase() : "";
+    const isRestrictedArchive =
+      key.startsWith("cad/") ||
+      key.startsWith("documents/") ||
+      SENSITIVE_ARCHIVE_EXTENSIONS.has(ext);
+
+    let uploaderAuth: any = null;
+    if (isRestrictedArchive) {
+      uploaderAuth = await authenticateUser(request, env);
+      if (!uploaderAuth) {
+        return new Response("Unauthorized: Sign in required to access restricted deliverables.", { status: 401 });
+      }
+    }
+
     if (env.BUCKET) {
       try {
         const object = await env.BUCKET.get(key);
         if (object) {
+          if (isRestrictedArchive) {
+            const ownerId = object.customMetadata?.uploadedBy;
+            const isAdmin = uploaderAuth?.role === "admin";
+            const isOwner = ownerId && (ownerId === uploaderAuth?.id || ownerId === uploaderAuth?.email);
+            if (!isAdmin && !isOwner) {
+              return new Response("Forbidden: You do not have permission to download this deliverable.", { status: 403 });
+            }
+          }
           const headers = new Headers();
           object.writeHttpMetadata(headers);
           headers.set("etag", object.httpEtag);
-          headers.set("Cache-Control", "public, max-age=31536000, immutable");
+          headers.set("Cache-Control", isRestrictedArchive ? "private, no-store" : "public, max-age=31536000, immutable");
           headers.set("X-Content-Type-Options", "nosniff");
           headers.set("Content-Security-Policy", "default-src 'none'; img-src 'self' data: blob:; style-src 'unsafe-inline'; sandbox");
 
           // For CAD/BIM archives, force secure attachment download
-          const ext = key.slice(key.lastIndexOf(".")).toLowerCase();
-          if ([".dwg", ".dxf", ".zip", ".rar", ".7z", ".rvt", ".skp", ".bim"].includes(ext)) {
+          if (SENSITIVE_ARCHIVE_EXTENSIONS.has(ext) || ext === ".pdf") {
             const safeDownloadName = (object.customMetadata?.originalName || key.split("/").pop() || "download").replace(/[^\w.-]/g, "_");
             headers.set("Content-Disposition", `attachment; filename="${safeDownloadName}"`);
           }
@@ -789,7 +946,7 @@ ${urls.map((u) => `  <url>
     // -------------------------------------------------------------
     if (url.pathname === "/api/auth/google" && request.method === "GET") {
       const intent = url.searchParams.get("intent") || "login";
-      const redirectTarget = url.searchParams.get("redirect") || "/dashboard";
+      const redirectTarget = sanitizeRelativeRedirect(url.searchParams.get("redirect"), "/dashboard");
 
       const googleClientId = env.GOOGLE_CLIENT_ID;
       const callbackUrl = `${baseUrl}/api/auth/google/callback`;
@@ -797,6 +954,8 @@ ${urls.map((u) => `  <url>
       const stateId = crypto.randomUUID ? crypto.randomUUID() : `state_${Date.now()}`;
       const statePayload = JSON.stringify({ state: stateId, intent, redirect: redirectTarget });
       const stateCookieVal = btoa(statePayload).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+      const secureCookieAttr = isLocalhostHost ? "" : "; Secure";
 
       if (!googleClientId) {
         if (!isLocalhostHost) {
@@ -811,7 +970,7 @@ ${urls.map((u) => `  <url>
           status: 302,
           headers: {
             Location: devUrl.toString(),
-            "Set-Cookie": `sarc_google_oauth_state=${stateCookieVal}; Path=/; HttpOnly; SameSite=Lax; Max-Age=600`,
+            "Set-Cookie": `sarc_google_oauth_state=${stateCookieVal}; Path=/; HttpOnly; SameSite=Lax; Max-Age=600${secureCookieAttr}`,
           },
         });
       }
@@ -828,7 +987,7 @@ ${urls.map((u) => `  <url>
         status: 302,
         headers: {
           Location: googleAuthUrl.toString(),
-          "Set-Cookie": `sarc_google_oauth_state=${stateCookieVal}; Path=/; HttpOnly; SameSite=Lax; Max-Age=600`,
+          "Set-Cookie": `sarc_google_oauth_state=${stateCookieVal}; Path=/; HttpOnly; SameSite=Lax; Max-Age=600${secureCookieAttr}`,
         },
       });
     }
@@ -849,16 +1008,19 @@ ${urls.map((u) => `  <url>
       const cookies = parseCookies(request.headers.get("Cookie"));
       const stateCookie = cookies["sarc_google_oauth_state"];
 
+      if (!stateParam || !stateCookie || stateParam !== stateCookie) {
+        return Response.redirect(`${baseUrl}/login?error=google_state_mismatch`, 302);
+      }
+
       let decodedState: { intent?: string; redirect?: string } = {};
       try {
-        const raw = stateParam || stateCookie;
-        if (raw) {
-          decodedState = JSON.parse(atob(raw.replace(/-/g, "+").replace(/_/g, "/")));
-        }
-      } catch (e) {}
+        decodedState = JSON.parse(atob(stateParam.replace(/-/g, "+").replace(/_/g, "/")));
+      } catch (e) {
+        return Response.redirect(`${baseUrl}/login?error=google_invalid_state`, 302);
+      }
 
       const intent = decodedState.intent || "login";
-      const redirectTarget = decodedState.redirect || "/dashboard";
+      const redirectTarget = sanitizeRelativeRedirect(decodedState.redirect, "/dashboard");
 
       let googleUser: { email: string; name: string; picture?: string; sub?: string } | null = null;
 
@@ -1001,11 +1163,9 @@ ${urls.map((u) => `  <url>
           .setAudience("s-arc-users")
           .sign(jwtKey);
 
-        let destinationUrl = redirectTarget;
+        let destinationUrl = `${baseUrl}${sanitizeRelativeRedirect(redirectTarget, "/dashboard")}`;
         if (isNewUser && (intent === "signup" || redirectTarget.includes("/signup"))) {
           destinationUrl = `${baseUrl}/signup?step=2&google=1`;
-        } else if (!destinationUrl.startsWith("http")) {
-          destinationUrl = `${baseUrl}${destinationUrl.startsWith("/") ? destinationUrl : `/${destinationUrl}`}`;
         }
 
         const headers = new Headers();
@@ -1084,7 +1244,7 @@ ${urls.map((u) => `  <url>
     // -------------------------------------------------------------
     if (url.pathname === "/api/auth/login" && request.method === "POST") {
       const clientIp = request.headers.get("cf-connecting-ip") || "anonymous";
-      const rate = checkRateLimit(clientIp, "login", 10, 60);
+      const rate = await checkPersistentRateLimit(env, clientIp, "login", 10, 60);
       if (!rate.allowed) {
         return Response.json(
           { success: false, message: `Too many login attempts. Please wait ${rate.retryAfter} seconds before trying again.` },
@@ -1093,9 +1253,9 @@ ${urls.map((u) => `  <url>
       }
 
       try {
-        const body: any = await request.json();
+        const body: any = await request.json().catch(() => ({}));
         const { email, password } = body;
-        if (!email || !password) {
+        if (!email || !password || typeof email !== "string" || typeof password !== "string") {
           return Response.json({ success: false, message: "Email and password required" }, { status: 400 });
         }
 
@@ -1105,6 +1265,14 @@ ${urls.map((u) => `  <url>
 
         if (!user) {
           return Response.json({ success: false, message: "Invalid credentials" }, { status: 401 });
+        }
+
+        if (user.status === "suspended") {
+          return Response.json({ success: false, message: "Account suspended. Contact contact@southernarchitecture.in." }, { status: 403 });
+        }
+
+        if (!user.password_hash || !String(user.password_hash).startsWith("$2")) {
+          return Response.json({ success: false, message: "This account uses Google Sign-In. Please continue with Google." }, { status: 401 });
         }
 
         const isValid = bcrypt.compareSync(password, user.password_hash);
@@ -1160,7 +1328,7 @@ ${urls.map((u) => `  <url>
     // -------------------------------------------------------------
     if (url.pathname === "/api/auth/logout" && request.method === "POST") {
       const headers = new Headers({ "Content-Type": "application/json" });
-      headers.set("Set-Cookie", "sarc_session_token=; Path=/; HttpOnly; Max-Age=0");
+      headers.set("Set-Cookie", "sarc_session_token=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure");
       return new Response(JSON.stringify({ success: true }), { status: 200, headers });
     }
 
@@ -1169,13 +1337,26 @@ ${urls.map((u) => `  <url>
     // -------------------------------------------------------------
     if (url.pathname === "/api/projects" && (request.method === "GET" || request.method === "HEAD")) {
       try {
+        const authUser = await authenticateUser(request, env);
         const style = url.searchParams.get("style");
-        const status = url.searchParams.get("status");
+        const requestedStatus = url.searchParams.get("status");
+        const architectId = url.searchParams.get("architectId");
+        const isAdmin = authUser?.role === "admin";
+        const isOwnArchitectScope = Boolean(authUser && architectId && authUser.id === architectId);
+
         let query = "SELECT * FROM projects WHERE 1=1";
         const params: any[] = [];
-        if (status && status !== "all") {
-          query += " AND status = ?";
-          params.push(status);
+        if (isAdmin || isOwnArchitectScope) {
+          if (requestedStatus && requestedStatus !== "all") {
+            query += " AND status = ?";
+            params.push(requestedStatus);
+          }
+        } else {
+          query += " AND status IN ('published', 'approved')";
+        }
+        if (architectId) {
+          query += " AND architect_id = ?";
+          params.push(architectId);
         }
         if (style && style !== "All") {
           query += " AND lower(style) LIKE ?";
@@ -1184,7 +1365,10 @@ ${urls.map((u) => `  <url>
         query += " ORDER BY featured DESC, created_at DESC";
         const stmt = params.length > 0 ? env.DB.prepare(query).bind(...params) : env.DB.prepare(query);
         const { results } = await stmt.all();
-        const formatted = (results || []).map(formatProjectRow);
+        const formatted = (results || []).map((row: any) => {
+          const canSeeSensitive = Boolean(authUser && (isAdmin || row.architect_id === authUser.id));
+          return formatProjectRow(row, canSeeSensitive);
+        });
         return Response.json({ count: formatted.length, projects: formatted }, { status: 200 });
       } catch (err: any) {
         return Response.json({ projects: [], error: err.message }, { status: 200 });
@@ -1195,7 +1379,7 @@ ${urls.map((u) => `  <url>
       const user = await authenticateUser(request, env);
       if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
 
-      // STRICT PERMISSION: Admins CANNOT upload blueprints; only architects can.
+      // STRICT PERMISSION: Admins CANNOT upload blueprints; only verified/active architects can.
       if (user.role === "admin") {
         return Response.json(
           { error: "Forbidden: Platform administrators are not permitted to publish designs or blueprints. Blueprint submissions are strictly reserved for architects." },
@@ -1205,6 +1389,12 @@ ${urls.map((u) => `  <url>
       if (user.subRole !== "architect" && user.role !== "architect") {
         return Response.json(
           { error: "Forbidden: Only architect accounts (COA Qualified or Platform-Vetted Freelancers) are authorized to publish blueprints." },
+          { status: 403 }
+        );
+      }
+      if (user.status !== "active") {
+        return Response.json(
+          { error: "Forbidden: Your architect account must be verified and active before publishing listings." },
           { status: 403 }
         );
       }
@@ -1219,9 +1409,16 @@ ${urls.map((u) => `  <url>
           .first<any>();
         const finalSlug = existingSlug ? `${baseSlug}-${newId.slice(-4)}` : baseSlug;
         const formattedPrice = String(body.price || "₹35,000").startsWith("₹") ? String(body.price) : `₹${body.price}`;
-        const priceNum = parseFloat(formattedPrice.replace(/[₹,]/g, "")) || 35000;
-        const centsNum = parseFloat(body.cents) || 10;
+        const priceNum = Math.max(0, parseFloat(formattedPrice.replace(/[₹,]/g, "")) || 35000);
+        const rawCents = parseFloat(body.cents);
+        const centsNum = Number.isFinite(rawCents) && rawCents > 0 && rawCents <= 1000 ? rawCents : 10;
         const status = body.status === "draft" ? "draft" : "published";
+        const safeImage = sanitizeSafeAssetUrl(body.image) || "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1600&q=85";
+        const safeGallery = Array.isArray(body.gallery)
+          ? body.gallery.map((u: unknown) => sanitizeSafeAssetUrl(u)).filter((u): u is string => Boolean(u))
+          : [];
+        const safeFloorPlan = sanitizeSafeAssetUrl(body.floorPlanImage);
+        const safeCadUrl = sanitizeSafeAssetUrl(body.cadFileUrl);
 
         // Fetch architect's full profile and badge from database (JWT only stores minimal claims)
         const dbUser = await env.DB.prepare(
@@ -1262,10 +1459,10 @@ ${urls.map((u) => `  <url>
           parseInt(body.sheetCount) || 42,
           status,
           0,
-          body.image || "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1600&q=85",
-          JSON.stringify(Array.isArray(body.gallery) ? body.gallery : []),
-          body.floorPlanImage || null,
-          body.cadFileUrl || null,
+          safeImage,
+          JSON.stringify(safeGallery),
+          safeFloorPlan,
+          safeCadUrl,
           body.cadFileName || null,
           body.cadFileSize || null,
           body.description || "Curated climate-responsive residential blueprint.",
@@ -1290,7 +1487,7 @@ ${urls.map((u) => `  <url>
           .first<any>();
 
         return Response.json(
-          { success: true, id: newId, slug: finalSlug, project: createdRow ? formatProjectRow(createdRow) : null },
+          { success: true, id: newId, slug: finalSlug, project: createdRow ? formatProjectRow(createdRow, true) : null },
           { status: 201 }
         );
       } catch (err: any) {
@@ -1445,7 +1642,7 @@ ${urls.map((u) => `  <url>
       if (latParam && lngParam) {
         const lat = parseFloat(latParam);
         const lng = parseFloat(lngParam);
-        if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
+        if (!Number.isNaN(lat) && !Number.isNaN(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
           try {
             const controller = new AbortController();
             const timer = setTimeout(() => controller.abort(), 3000);
@@ -1625,11 +1822,11 @@ ${urls.map((u) => `  <url>
       }
 
       const clientIp = request.headers.get("cf-connecting-ip") || "";
-      if (clientIp) {
+      if (clientIp && isValidIpLiteral(clientIp)) {
         try {
           const controller = new AbortController();
           const timeoutId = setTimeout(() => controller.abort(), 2000);
-          const res = await fetch(`https://ipapi.co/${clientIp}/json/`, {
+          const res = await fetch(`https://ipapi.co/${encodeURIComponent(clientIp.trim())}/json/`, {
             signal: controller.signal,
             headers: { "User-Agent": "S-ARC-GIS/1.0" },
           });
@@ -1677,7 +1874,7 @@ ${urls.map((u) => `  <url>
     // -------------------------------------------------------------
     if (url.pathname === "/api/auth/otp/send" && request.method === "POST") {
       const clientIp = request.headers.get("cf-connecting-ip") || "anonymous";
-      const rate = checkRateLimit(clientIp, "otp_send", 8, 60);
+      const rate = await checkPersistentRateLimit(env, clientIp, "otp_send", 8, 60);
       if (!rate.allowed) {
         return Response.json(
           { error: `Too many OTP requests. Please wait ${rate.retryAfter} seconds.` },
@@ -1842,7 +2039,7 @@ ${urls.map((u) => `  <url>
     // -------------------------------------------------------------
     if (url.pathname === "/api/auth/otp/verify" && request.method === "POST") {
       const clientIp = request.headers.get("cf-connecting-ip") || "anonymous";
-      const rate = checkRateLimit(clientIp, "otp_verify", 15, 60);
+      const rate = await checkPersistentRateLimit(env, clientIp, "otp_verify", 15, 60);
       if (!rate.allowed) {
         return Response.json(
           { error: `Too many verification attempts. Please wait ${rate.retryAfter} seconds.` },
@@ -1963,7 +2160,7 @@ ${urls.map((u) => `  <url>
     // -------------------------------------------------------------
     if (url.pathname === "/api/auth/register" && request.method === "POST") {
       const clientIp = request.headers.get("cf-connecting-ip") || "anonymous";
-      const rate = checkRateLimit(clientIp, "register", 10, 60);
+      const rate = await checkPersistentRateLimit(env, clientIp, "register", 10, 60);
       if (!rate.allowed) {
         return Response.json(
           { error: `Too many registration attempts. Please wait ${rate.retryAfter} seconds.` },
@@ -2103,7 +2300,7 @@ ${urls.map((u) => `  <url>
     }
 
     // -------------------------------------------------------------
-    // 10. GET /api/users - Admin User Directory
+    // 10. GET & POST /api/users - Admin User Directory & Account Creation
     // -------------------------------------------------------------
     if (url.pathname === "/api/users" && (request.method === "GET" || request.method === "HEAD")) {
       const user = await authenticateUser(request, env);
@@ -2134,6 +2331,61 @@ ${urls.map((u) => `  <url>
         return Response.json({ total: users.length, users }, { status: 200 });
       } catch (err: any) {
         return Response.json({ error: "Failed to fetch users: " + err.message }, { status: 500 });
+      }
+    }
+
+    if (url.pathname === "/api/users" && request.method === "POST") {
+      const adminUser = await authenticateUser(request, env);
+      if (!adminUser || adminUser.role !== "admin") {
+        return Response.json({ error: "Forbidden: Admin access required" }, { status: 403 });
+      }
+      try {
+        const body: any = await request.json().catch(() => ({}));
+        const cleanName = typeof body.name === "string" ? body.name.trim().slice(0, 100) : "";
+        const cleanEmail = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+        if (!cleanName || !cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+          return Response.json({ error: "Valid name and email are required." }, { status: 400 });
+        }
+        const existing = await env.DB.prepare("SELECT id FROM users WHERE lower(email) = lower(?) LIMIT 1")
+          .bind(cleanEmail)
+          .first<any>();
+        if (existing) {
+          return Response.json({ error: "An account with this email already exists." }, { status: 409 });
+        }
+        const rawPassword = typeof body.password === "string" && body.password.length >= 6
+          ? body.password
+          : crypto.randomUUID() + "!A9";
+        const passwordHash = await bcrypt.hash(rawPassword, await bcrypt.genSalt(10));
+        const safeRole = body.role === "admin" ? "admin" : "user";
+        const safeSubRole = ["homeowner", "architect", "contractor"].includes(body.subRole) ? body.subRole : "homeowner";
+        const safeStatus = ["active", "pending_verification", "suspended"].includes(body.status) ? body.status : "active";
+        const safeBadge = ["blue", "grey", "none"].includes(body.verificationBadge) ? body.verificationBadge : "none";
+        const newId = `usr-${Date.now().toString().slice(-6)}`;
+
+        await env.DB.prepare(
+          `INSERT INTO users (id, name, email, password_hash, role, sub_role, status, coa_number, studio_name, phone, location, avatar, bio, verification_badge, review_notes, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))`
+        ).bind(
+          newId,
+          cleanName,
+          cleanEmail,
+          passwordHash,
+          safeRole,
+          safeRole === "admin" ? null : safeSubRole,
+          safeStatus,
+          body.coaNumber ? String(body.coaNumber).trim().toUpperCase().slice(0, 50) : null,
+          body.studioName ? String(body.studioName).trim().slice(0, 120) : null,
+          body.phone ? String(body.phone).trim().slice(0, 30) : null,
+          body.location ? String(body.location).trim().slice(0, 100) : "South India",
+          sanitizeSafeAssetUrl(body.avatar),
+          body.bio ? String(body.bio).trim().slice(0, 2000) : "",
+          safeBadge,
+          body.reviewNotes ? String(body.reviewNotes).slice(0, 1000) : ""
+        ).run();
+
+        return Response.json({ success: true, id: newId }, { status: 201 });
+      } catch (err: any) {
+        return Response.json({ error: "Failed to create user: " + err.message }, { status: 500 });
       }
     }
 
@@ -2210,8 +2462,15 @@ ${urls.map((u) => `  <url>
     if (url.pathname.startsWith("/api/users/") && url.pathname !== "/api/users/upgrade-request") {
       const targetUserId = decodeURIComponent(url.pathname.replace("/api/users/", ""));
 
-      // GET /api/users/:id
+      // GET /api/users/:id (Requires authentication: Admin or Account Owner only)
       if (request.method === "GET" || request.method === "HEAD") {
+        const authUser = await authenticateUser(request, env);
+        if (!authUser) {
+          return Response.json({ error: "Authentication required" }, { status: 401 });
+        }
+        if (authUser.role !== "admin" && authUser.id !== targetUserId) {
+          return Response.json({ error: "Forbidden: You cannot view another user's private profile." }, { status: 403 });
+        }
         try {
           const user = await env.DB.prepare("SELECT * FROM users WHERE id = ? LIMIT 1").bind(targetUserId).first<any>();
           if (!user) {
@@ -2269,15 +2528,9 @@ ${urls.map((u) => `  <url>
           }
 
           const studioName = body.studio_name ?? body.studioName;
-          if (typeof studioName === "string") {
+          if (typeof studioName === "string" && (isAdmin || user.subRole === "architect" || user.subRole === "contractor")) {
             updateClauses.push("studio_name = ?");
             queryParams.push(studioName.trim().slice(0, 120));
-          }
-
-          const coaNumber = body.coa_number ?? body.coaNumber;
-          if (typeof coaNumber === "string") {
-            updateClauses.push("coa_number = ?");
-            queryParams.push(coaNumber.trim().toUpperCase().slice(0, 50));
           }
 
           if (typeof body.phone === "string") {
@@ -2292,8 +2545,11 @@ ${urls.map((u) => `  <url>
 
           const avatar = body.avatar ?? body.image;
           if (typeof avatar === "string") {
-            updateClauses.push("avatar = ?");
-            queryParams.push(avatar.trim());
+            const safeAvatar = sanitizeSafeAssetUrl(avatar);
+            if (safeAvatar) {
+              updateClauses.push("avatar = ?");
+              queryParams.push(safeAvatar);
+            }
           }
 
           if (typeof body.bio === "string") {
@@ -2301,19 +2557,23 @@ ${urls.map((u) => `  <url>
             queryParams.push(body.bio.trim().slice(0, 2000));
           }
 
-          const subRole = body.sub_role ?? body.subRole;
-          if (typeof subRole === "string" && ["homeowner", "architect", "contractor"].includes(subRole)) {
-            updateClauses.push("sub_role = ?");
-            queryParams.push(subRole);
-          }
-
-          const reviewNotes = body.review_notes ?? body.reviewNotes;
-          if (typeof reviewNotes === "string") {
-            updateClauses.push("review_notes = ?");
-            queryParams.push(reviewNotes);
-          }
-
+          // Privilege-sensitive fields strictly restricted to Admins
           if (isAdmin) {
+            const coaNumber = body.coa_number ?? body.coaNumber;
+            if (typeof coaNumber === "string") {
+              updateClauses.push("coa_number = ?");
+              queryParams.push(coaNumber.trim().toUpperCase().slice(0, 50));
+            }
+            const subRole = body.sub_role ?? body.subRole;
+            if (typeof subRole === "string" && ["homeowner", "architect", "contractor"].includes(subRole)) {
+              updateClauses.push("sub_role = ?");
+              queryParams.push(subRole);
+            }
+            const reviewNotes = body.review_notes ?? body.reviewNotes;
+            if (typeof reviewNotes === "string") {
+              updateClauses.push("review_notes = ?");
+              queryParams.push(reviewNotes.slice(0, 2000));
+            }
             if (body.status && ["active", "suspended", "pending_verification"].includes(body.status)) {
               updateClauses.push("status = ?");
               queryParams.push(body.status);
@@ -2419,13 +2679,18 @@ ${urls.map((u) => `  <url>
     if (url.pathname.startsWith("/api/projects/") && (request.method === "GET" || request.method === "HEAD")) {
       const projId = decodeURIComponent(url.pathname.replace("/api/projects/", ""));
       try {
+        const authUser = await authenticateUser(request, env);
         const project = await env.DB.prepare(
           "SELECT * FROM projects WHERE id = ? OR slug = ? LIMIT 1"
         ).bind(projId, projId).first<any>();
         if (!project) {
           return Response.json({ error: "Project not found" }, { status: 404 });
         }
-        return Response.json({ project: formatProjectRow(project) }, { status: 200 });
+        const isOwnerOrAdmin = Boolean(authUser && (authUser.role === "admin" || project.architect_id === authUser.id));
+        if (!["published", "approved"].includes(String(project.status || "").toLowerCase()) && !isOwnerOrAdmin) {
+          return Response.json({ error: "Project not found" }, { status: 404 });
+        }
+        return Response.json({ project: formatProjectRow(project, isOwnerOrAdmin) }, { status: 200 });
       } catch (err: any) {
         return Response.json({ error: "Failed to fetch project: " + err.message }, { status: 500 });
       }
@@ -2462,10 +2727,22 @@ ${urls.map((u) => `  <url>
           return Response.json({ error: "Forbidden: You can only edit your own studio's designs." }, { status: 403 });
         }
 
-        const centsNum = body.cents !== undefined ? Number(body.cents) : existing.cents;
+        const rawCents = body.cents !== undefined ? Number(body.cents) : existing.cents;
+        const centsNum = Number.isFinite(rawCents) && rawCents > 0 && rawCents <= 1000 ? rawCents : existing.cents;
         const priceFormatted = body.price !== undefined ? (String(body.price).startsWith("₹") ? String(body.price) : `₹${body.price}`) : existing.price;
-        const priceNum = parseFloat(String(priceFormatted).replace(/[₹,]/g, "")) || existing.price_numeric;
+        const priceNum = Math.max(0, parseFloat(String(priceFormatted).replace(/[₹,]/g, "")) || existing.price_numeric);
         const featuredVal = user.role === "admin" && body.featured !== undefined ? (body.featured ? 1 : 0) : existing.featured;
+        const requestedStatus = typeof body.status === "string" ? body.status.trim().toLowerCase() : undefined;
+        const allowedStatuses = user.role === "admin"
+          ? ["draft", "pending_review", "published", "approved", "rejected", "archived"]
+          : ["draft", "pending_review", "published"];
+        const safeNextStatus = requestedStatus && allowedStatuses.includes(requestedStatus) ? requestedStatus : null;
+        const safeImage = body.image !== undefined ? sanitizeSafeAssetUrl(body.image) : null;
+        const safeFloorPlan = body.floorPlanImage !== undefined ? sanitizeSafeAssetUrl(body.floorPlanImage) : null;
+        const safeCadUrl = body.cadFileUrl !== undefined ? (sanitizeSafeAssetUrl(body.cadFileUrl) || null) : existing.cad_file_url;
+        const safeGalleryJson = Array.isArray(body.gallery)
+          ? JSON.stringify(body.gallery.map((u: unknown) => sanitizeSafeAssetUrl(u)).filter((u): u is string => Boolean(u)))
+          : null;
 
         await env.DB.prepare(
           `UPDATE projects SET
@@ -2515,12 +2792,12 @@ ${urls.map((u) => `  <url>
           priceFormatted,
           priceNum,
           body.sheetCount !== undefined ? Number(body.sheetCount) : null,
-          body.status !== undefined ? body.status : null,
+          safeNextStatus,
           featuredVal,
-          body.image !== undefined ? body.image : null,
-          body.gallery !== undefined ? JSON.stringify(body.gallery) : null,
-          body.floorPlanImage !== undefined ? body.floorPlanImage : null,
-          body.cadFileUrl !== undefined ? body.cadFileUrl : existing.cad_file_url,
+          safeImage,
+          safeGalleryJson,
+          safeFloorPlan,
+          safeCadUrl,
           body.cadFileName !== undefined ? body.cadFileName : existing.cad_file_name,
           body.cadFileSize !== undefined ? body.cadFileSize : existing.cad_file_size,
           body.description !== undefined ? body.description : null,
@@ -2593,6 +2870,13 @@ ${urls.map((u) => `  <url>
         );
       }
 
+      if (user.status !== "active") {
+        return Response.json(
+          { error: "Forbidden: Your architect account must be verified and active before uploading files." },
+          { status: 403 }
+        );
+      }
+
       try {
         const contentType = request.headers.get("content-type") || "";
         if (!contentType.includes("multipart/form-data")) {
@@ -2643,7 +2927,7 @@ ${urls.map((u) => `  <url>
         if (env.BUCKET) {
           await env.BUCKET.put(uniqueKey, file.stream(), {
             httpMetadata: {
-              contentType: file.type || "application/octet-stream",
+              contentType: EXTENSION_TO_MIME[extension] || "application/octet-stream",
             },
             customMetadata: {
               originalName: originalName.slice(0, 100),
@@ -2963,12 +3247,30 @@ ${urls.map((u) => `  <url>
     // -------------------------------------------------------------
     if (url.pathname === "/api/packages" && (request.method === "GET" || request.method === "HEAD")) {
       try {
+        const authUser = await authenticateUser(request, env);
         const projectId = url.searchParams.get("projectId") || url.searchParams.get("project_id");
+        let isOwnerOrAdmin = authUser?.role === "admin";
+        if (projectId && authUser && !isOwnerOrAdmin) {
+          const proj = await env.DB.prepare("SELECT architect_id, status FROM projects WHERE id = ? OR slug = ? LIMIT 1")
+            .bind(projectId, projectId)
+            .first<any>();
+          if (proj && proj.architect_id === authUser.id) {
+            isOwnerOrAdmin = true;
+          }
+        }
         let sql = "SELECT * FROM project_packages WHERE 1=1";
         const params: any[] = [];
         if (projectId) {
           sql += " AND project_id = ?";
           params.push(projectId);
+        } else if (!isOwnerOrAdmin && !(authUser?.subRole === "architect")) {
+          return Response.json({ error: "projectId query parameter is required." }, { status: 400 });
+        } else if (!isOwnerOrAdmin && authUser?.subRole === "architect") {
+          sql += " AND architect_id = ?";
+          params.push(authUser.id);
+        }
+        if (!isOwnerOrAdmin) {
+          sql += " AND status = 'published'";
         }
         sql += " ORDER BY price_paise ASC";
         const stmt = params.length > 0 ? env.DB.prepare(sql).bind(...params) : env.DB.prepare(sql);
@@ -2996,22 +3298,42 @@ ${urls.map((u) => `  <url>
     if (url.pathname === "/api/packages" && request.method === "POST") {
       const user = await authenticateUser(request, env);
       if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
+      if (user.role !== "admin" && (user.subRole !== "architect" || user.status !== "active")) {
+        return Response.json({ error: "Forbidden: Verified architect or admin access required." }, { status: 403 });
+      }
       try {
         const body: any = await request.json().catch(() => ({}));
-        const newId = `pkg-${Date.now().toString(36)}`;
+        const targetProjectId = String(body.projectId || "").trim();
+        if (!targetProjectId) {
+          return Response.json({ error: "projectId is required." }, { status: 400 });
+        }
+        const project = await env.DB.prepare("SELECT id, architect_id FROM projects WHERE id = ? OR slug = ? LIMIT 1")
+          .bind(targetProjectId, targetProjectId)
+          .first<{ id: string; architect_id: string }>();
+        if (!project) {
+          return Response.json({ error: "Project not found." }, { status: 404 });
+        }
+        if (user.role !== "admin" && project.architect_id !== user.id) {
+          return Response.json({ error: "Forbidden: You cannot add packages to another studio's project." }, { status: 403 });
+        }
         const pricePaise = Number(body.pricePaise) || (Number(body.priceRupees || 35000) * 100);
+        if (!Number.isFinite(pricePaise) || pricePaise <= 0) {
+          return Response.json({ error: "Price must be greater than zero." }, { status: 400 });
+        }
+        const pkgStatus = ["draft", "published"].includes(body.status) ? body.status : "published";
+        const newId = `pkg-${Date.now().toString(36)}`;
         await env.DB.prepare(
           `INSERT INTO project_packages (id, project_id, architect_id, name, description, price_paise, currency, deliverables, status, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, 'INR', ?, ?, datetime('now'), datetime('now'))`
         ).bind(
           newId,
-          body.projectId || "proj-001",
-          user.id,
+          project.id,
+          project.architect_id || user.id,
           (body.name || "Standard Deliverable Tier").trim().slice(0, 100),
-          body.description || "",
-          pricePaise,
+          String(body.description || "").slice(0, 2000),
+          Math.round(pricePaise),
           JSON.stringify(Array.isArray(body.deliverables) ? body.deliverables : []),
-          body.status || "published"
+          pkgStatus
         ).run();
         return Response.json({ success: true, id: newId }, { status: 201 });
       } catch (err: any) {
@@ -3024,8 +3346,20 @@ ${urls.map((u) => `  <url>
       if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
       const pkgId = decodeURIComponent(url.pathname.replace("/api/packages/", ""));
       try {
+        const existing = await env.DB.prepare("SELECT id, architect_id FROM project_packages WHERE id = ? LIMIT 1")
+          .bind(pkgId)
+          .first<{ id: string; architect_id: string }>();
+        if (!existing) return Response.json({ error: "Package not found." }, { status: 404 });
+        if (user.role !== "admin" && existing.architect_id !== user.id) {
+          return Response.json({ error: "Forbidden: You can only modify your own studio's packages." }, { status: 403 });
+        }
+
         const body: any = await request.json().catch(() => ({}));
-        const pricePaise = body.pricePaise !== undefined ? Number(body.pricePaise) : (body.priceRupees !== undefined ? Number(body.priceRupees) * 100 : undefined);
+        const rawPricePaise = body.pricePaise !== undefined ? Number(body.pricePaise) : (body.priceRupees !== undefined ? Number(body.priceRupees) * 100 : undefined);
+        if (rawPricePaise !== undefined && (!Number.isFinite(rawPricePaise) || rawPricePaise <= 0)) {
+          return Response.json({ error: "Invalid price." }, { status: 400 });
+        }
+        const safePkgStatus = typeof body.status === "string" && ["draft", "published", "archived"].includes(body.status) ? body.status : null;
         await env.DB.prepare(
           `UPDATE project_packages SET
             name = COALESCE(?, name),
@@ -3036,11 +3370,11 @@ ${urls.map((u) => `  <url>
             updated_at = datetime('now')
            WHERE id = ?`
         ).bind(
-          body.name !== undefined ? body.name : null,
-          body.description !== undefined ? body.description : null,
-          pricePaise !== undefined ? pricePaise : null,
+          body.name !== undefined ? String(body.name).trim().slice(0, 100) : null,
+          body.description !== undefined ? String(body.description).slice(0, 2000) : null,
+          rawPricePaise !== undefined ? Math.round(rawPricePaise) : null,
           body.deliverables !== undefined ? JSON.stringify(body.deliverables) : null,
-          body.status !== undefined ? body.status : null,
+          safePkgStatus,
           pkgId
         ).run();
         return Response.json({ success: true }, { status: 200 });
@@ -3054,6 +3388,13 @@ ${urls.map((u) => `  <url>
       if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
       const pkgId = decodeURIComponent(url.pathname.replace("/api/packages/", ""));
       try {
+        const existing = await env.DB.prepare("SELECT id, architect_id FROM project_packages WHERE id = ? LIMIT 1")
+          .bind(pkgId)
+          .first<{ id: string; architect_id: string }>();
+        if (!existing) return Response.json({ error: "Package not found." }, { status: 404 });
+        if (user.role !== "admin" && existing.architect_id !== user.id) {
+          return Response.json({ error: "Forbidden: You can only delete your own studio's packages." }, { status: 403 });
+        }
         await env.DB.prepare("DELETE FROM project_packages WHERE id = ?").bind(pkgId).run();
         return Response.json({ success: true }, { status: 200 });
       } catch (err: any) {

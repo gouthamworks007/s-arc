@@ -111,27 +111,22 @@ export default function HomeownerView() {
     }
   };
 
-  // Client's purchased blueprints (Ramesh demo persona or real account purchases)
-  const isDemoClient = currentUser?.email === "ramesh.client@gmail.com";
-  const purchasedPackages = isDemoClient
-    ? [
-        {
-          id: "pkg-01",
-          projectName: "The Ridge House",
-          architect: "Studio Vayu (Ar. Nikhil Rajan)",
-          purchaseDate: "Oct 15, 2026",
-          amountPaid: "₹85,000",
-          licenseNumber: "SARC-LIC-2026-8812",
-          sheetCount: 42,
-          dwgSize: "48.2 MB",
-          image: "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=800&q=80",
-        },
-      ]
-    : [];
+  // Client's purchased blueprints (populated once verified orders exist)
+  const purchasedPackages: Array<{
+    id: string;
+    projectName: string;
+    architect: string;
+    purchaseDate: string;
+    amountPaid: string;
+    licenseNumber: string;
+    sheetCount: number;
+    dwgSize: string;
+    image: string;
+    downloadUrl?: string;
+  }> = [];
 
   // Inquiries made by this specific account
   const myInquiries = inquiries.filter((i) => {
-    if (isDemoClient && i.clientName.includes("Ramesh")) return true;
     return (
       currentUser?.email &&
       i.clientEmail?.toLowerCase() === currentUser.email.toLowerCase()
@@ -140,9 +135,12 @@ export default function HomeownerView() {
 
   const respondedInquiriesCount = myInquiries.filter(i => i.status === "responded").length;
 
-  const handleDownload = (id: string) => {
-    setDownloadSuccess(id);
-    setTimeout(() => setDownloadSuccess(null), 3000);
+  const handleDownload = (pkg: { id: string; downloadUrl?: string }) => {
+    if (pkg.downloadUrl) {
+      window.open(pkg.downloadUrl, "_blank", "noopener,noreferrer");
+      setDownloadSuccess(pkg.id);
+      setTimeout(() => setDownloadSuccess(null), 3000);
+    }
   };
 
   const handleApply = async (e: React.FormEvent) => {
@@ -1001,8 +999,9 @@ export default function HomeownerView() {
                   <div className="flex items-center gap-3">
                     <button
                       type="button"
-                      onClick={() => handleDownload(pkg.id)}
-                      className="px-5 py-2.5 rounded-xl bg-charcoal hover:bg-copper text-white text-xs font-medium flex items-center gap-2 transition-all shadow-xs"
+                      onClick={() => handleDownload(pkg)}
+                      disabled={!pkg.downloadUrl}
+                      className="px-5 py-2.5 rounded-xl bg-charcoal hover:bg-copper disabled:bg-stone-300 text-white text-xs font-medium flex items-center gap-2 transition-all shadow-xs"
                     >
                       <Download className="w-4 h-4 text-copper-light" />
                       <span>Download Full CAD Package (.ZIP)</span>

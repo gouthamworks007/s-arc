@@ -297,6 +297,7 @@ function PlotDiagram({
               textAnchor="middle"
               fill="#777777"
               fontFamily="monospace"
+              aria-hidden="true"
               className={active ? "" : "opacity-0 transition-opacity group-hover:opacity-100"}
             >
               {main ? "Main road" : second ? "Side road" : "Road here"}

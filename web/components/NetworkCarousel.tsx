@@ -271,7 +271,7 @@ export default function NetworkCarousel() {
                   key={idx}
                   onClick={() => scrollToIndex(idx)}
                   aria-label={`Slide ${idx + 1}`}
-                  className="p-1 focus:outline-none"
+                  className="p-2.5 min-w-[28px] min-h-[28px] flex items-center justify-center focus:outline-none"
                 >
                   <span
                     className={`block h-1.5 rounded-full transition-all duration-300 ${

@@ -88,9 +88,9 @@ export default function Footer({ onOpenSellerModal }: FooterProps) {
 
           {/* Links Column 1: Explore (2 cols) */}
           <div className="lg:col-span-2">
-            <h4 className="text-[12px] uppercase tracking-widestExtra text-white font-medium mb-4">
+            <h2 className="text-[12px] uppercase tracking-widestExtra text-white font-medium mb-4">
               Explore
-            </h4>
+            </h2>
             <ul className="space-y-2.5 text-[13px] text-white/65">
               <li>
                 <Link href="/designs" className="hover:text-copper transition-colors">
@@ -122,9 +122,9 @@ export default function Footer({ onOpenSellerModal }: FooterProps) {
 
           {/* Links Column 2: Platform (2 cols) */}
           <div className="lg:col-span-2">
-            <h4 className="text-[12px] uppercase tracking-widestExtra text-white font-medium mb-4">
+            <h2 className="text-[12px] uppercase tracking-widestExtra text-white font-medium mb-4">
               Platform
-            </h4>
+            </h2>
             <ul className="space-y-2.5 text-[13px] text-white/65">
               <li>
                 {onOpenSellerModal ? (
@@ -166,9 +166,9 @@ export default function Footer({ onOpenSellerModal }: FooterProps) {
 
           {/* Links Column 3: Legal & Licensing (2 cols) */}
           <div className="lg:col-span-2">
-            <h4 className="text-[12px] uppercase tracking-widestExtra text-white font-medium mb-4">
+            <h2 className="text-[12px] uppercase tracking-widestExtra text-white font-medium mb-4">
               Policies
-            </h4>
+            </h2>
             <ul className="space-y-2.5 text-[13px] text-white/65">
               <li>
                 <Link href="/licensing" className="hover:text-copper transition-colors">
@@ -195,9 +195,9 @@ export default function Footer({ onOpenSellerModal }: FooterProps) {
 
           {/* Column 4: Stay Updated (2 cols) */}
           <div className="lg:col-span-2">
-            <h4 className="text-[12px] uppercase tracking-widestExtra text-white font-medium mb-4">
+            <h2 className="text-[12px] uppercase tracking-widestExtra text-white font-medium mb-4">
               Stay Updated
-            </h4>
+            </h2>
             <p className="text-[13px] leading-relaxed text-white/65 mb-4">
               Get the latest designs and architecture insights.
             </p>

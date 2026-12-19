@@ -22,13 +22,13 @@ const config: Config = {
           muted: "#EDECE8",
         },
         copper: {
-          DEFAULT: "#AD8065",
-          hover: "#996F56",
-          dark: "#875F49",
+          DEFAULT: "#965D3B",
+          hover: "#7F4D30",
+          dark: "#6E4128",
           light: "#C59B81",
           subtle: "#F6F1ED",
         },
-        mutedText: "#777777",
+        mutedText: "#61605E",
       },
       fontFamily: {
         sans: ["var(--font-sans)", "Space Grotesk", "system-ui", "sans-serif"],

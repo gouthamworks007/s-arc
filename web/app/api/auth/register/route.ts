@@ -202,8 +202,6 @@ export async function POST(req: NextRequest) {
         newUser.bio,
         "[]",
         newUser.reviewNotes,
-        newUser.plotDetails,
-        newUser.contractorDetails,
       ]
     );
 
