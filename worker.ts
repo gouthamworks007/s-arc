@@ -26,6 +26,7 @@ export interface Env {
   BREVO_API_KEY?: string;
   WA_BOT_URL?: string;
   WA_BOT_API_KEY?: string;
+  WA_ALERT_PHONE?: string;
 }
 
 const STUDIO_EMAIL = "contact@southernarchitecture.in";
@@ -187,6 +188,41 @@ async function ensureOtpTable(env: Env): Promise<void> {
   await env.DB.prepare(
     `CREATE INDEX IF NOT EXISTS idx_otp_email_created ON otp_verifications(email, created_at)`
   ).run();
+}
+
+const DEFAULT_STUDIO_ALERT_WHATSAPP = "918589055868";
+
+async function sendWhatsAppNotification(
+  env: Env,
+  rawPhone: string | null | undefined,
+  text: string
+): Promise<{ ok: boolean; error?: string }> {
+  if (!env.WA_BOT_URL || !env.WA_BOT_API_KEY) {
+    return { ok: false, error: "WhatsApp gateway not configured" };
+  }
+  const digits = normalizePhoneDigits(rawPhone || "");
+  if (digits.length < 11 || digits.length > 15) {
+    return { ok: false, error: "Invalid destination phone" };
+  }
+  try {
+    const waBase = env.WA_BOT_URL.replace(/\/+$/, "");
+    const res = await fetch(`${waBase}/api/send`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-API-Key": env.WA_BOT_API_KEY,
+      },
+      body: JSON.stringify({ to: digits, text: text.slice(0, 4000) }),
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      return { ok: false, error: `HTTP ${res.status}: ${errText.slice(0, 200)}` };
+    }
+    return { ok: true };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || "WhatsApp notification failed" };
+  }
 }
 
 // -------------------------------------------------------------
@@ -2137,13 +2173,29 @@ ${urls.map((u) => `  <url>
         } catch (_) {}
 
         ctx.waitUntil(
-          sendPlatformEmail(env, {
-            to: STUDIO_INBOX,
-            replyTo: user.email,
-            subject: `New Architect Verification Application: ${studioName.trim()} (${cleanCoa})`,
-            text: `New Architect Upgrade Request\nName: ${user.name}\nEmail: ${user.email}\nPractice Type: ${practiceType}\nStudio: ${studioName.trim()}\nCoA Number: ${cleanCoa}\nLocation: ${location || "N/A"}\nPhone: ${phone || "N/A"}`,
-            html: `<p><strong>New Architect Verification Application</strong></p><ul><li><strong>Name:</strong> ${escapeHtml(String(user.name || ""))}</li><li><strong>Email:</strong> ${escapeHtml(String(user.email || ""))}</li><li><strong>Practice Type:</strong> ${escapeHtml(String(practiceType))}</li><li><strong>Studio:</strong> ${escapeHtml(studioName.trim())}</li><li><strong>CoA Number:</strong> ${escapeHtml(cleanCoa)}</li><li><strong>Location:</strong> ${escapeHtml(String(location || "N/A"))}</li><li><strong>Phone:</strong> ${escapeHtml(String(phone || "N/A"))}</li></ul>`,
-          })
+          Promise.allSettled([
+            sendPlatformEmail(env, {
+              to: STUDIO_INBOX,
+              replyTo: user.email,
+              subject: `New Architect Verification Application: ${studioName.trim()} (${cleanCoa})`,
+              text: `New Architect Upgrade Request\nName: ${user.name}\nEmail: ${user.email}\nPractice Type: ${practiceType}\nStudio: ${studioName.trim()}\nCoA Number: ${cleanCoa}\nLocation: ${location || "N/A"}\nPhone: ${phone || "N/A"}`,
+              html: `<p><strong>New Architect Verification Application</strong></p><ul><li><strong>Name:</strong> ${escapeHtml(String(user.name || ""))}</li><li><strong>Email:</strong> ${escapeHtml(String(user.email || ""))}</li><li><strong>Practice Type:</strong> ${escapeHtml(String(practiceType))}</li><li><strong>Studio:</strong> ${escapeHtml(studioName.trim())}</li><li><strong>CoA Number:</strong> ${escapeHtml(cleanCoa)}</li><li><strong>Location:</strong> ${escapeHtml(String(location || "N/A"))}</li><li><strong>Phone:</strong> ${escapeHtml(String(phone || "N/A"))}</li></ul>`,
+            }),
+            sendWhatsAppNotification(
+              env,
+              env.WA_ALERT_PHONE || DEFAULT_STUDIO_ALERT_WHATSAPP,
+              `[S-ARC Architect Application]\nStudio: ${studioName.trim()}\nCoA: ${cleanCoa}\nApplicant: ${user.name || "Architect"} (${user.email})\nPhone: ${phone || "N/A"}\nLocation: ${location || "South India"}`
+            ),
+            ...(phone
+              ? [
+                  sendWhatsAppNotification(
+                    env,
+                    phone,
+                    `Hi ${user.name || "there"}, we received your S-ARC architect verification request for *${studioName.trim()}* (${cleanCoa}). Our team will review your Council of Architecture credentials shortly.`
+                  ),
+                ]
+              : []),
+          ])
         );
 
         return Response.json({ success: true, message: "Application submitted successfully." }, { status: 200 });
@@ -2204,6 +2256,10 @@ ${urls.map((u) => `  <url>
 
         try {
           const body: any = await request.json().catch(() => ({}));
+          const prevUser =
+            isAdmin && body.status
+              ? await env.DB.prepare("SELECT status FROM users WHERE id = ? LIMIT 1").bind(targetUserId).first<{ status: string }>()
+              : null;
           const updateClauses: string[] = [];
           const queryParams: any[] = [];
 
@@ -2294,6 +2350,25 @@ ${urls.map((u) => `  <url>
 
           // Fetch fresh user state
           const updated = await env.DB.prepare("SELECT * FROM users WHERE id = ? LIMIT 1").bind(targetUserId).first<any>();
+          if (isAdmin && updated?.phone && prevUser && prevUser.status !== updated.status) {
+            if (updated.status === "active" && updated.sub_role === "architect") {
+              ctx.waitUntil(
+                sendWhatsAppNotification(
+                  env,
+                  updated.phone,
+                  `Congratulations ${updated.name || ""}! Your S-ARC architect studio *${updated.studio_name || "profile"}* is now verified and active. Sign in to publish blueprints: https://southernarchitecture.in/dashboard`
+                )
+              );
+            } else if (updated.status === "suspended") {
+              ctx.waitUntil(
+                sendWhatsAppNotification(
+                  env,
+                  updated.phone,
+                  `Notice from S-ARC: Your account status has been updated to suspended. Please reach out to contact@southernarchitecture.in for assistance.`
+                )
+              );
+            }
+          }
           return Response.json({
             success: true,
             message: "Profile updated successfully.",
@@ -2459,6 +2534,23 @@ ${urls.map((u) => `  <url>
           body.mepAvailable !== undefined ? (body.mepAvailable ? 1 : 0) : null,
           projId
         ).run();
+
+        if (user.role === "admin" && typeof body.status === "string" && body.status !== existing.status && existing.architect_id) {
+          const nextStatus = body.status.trim().toLowerCase();
+          if (["approved", "published", "rejected"].includes(nextStatus)) {
+            const architectRow = await env.DB.prepare("SELECT name, phone FROM users WHERE id = ? LIMIT 1")
+              .bind(existing.architect_id)
+              .first<{ name: string; phone: string | null }>();
+            if (architectRow?.phone) {
+              const listingTitle = String(body.name || existing.name || "Your design");
+              const msg =
+                nextStatus === "rejected"
+                  ? `Hi ${architectRow.name || "Architect"}, your S-ARC design listing *${listingTitle}* needs revisions before publishing. Check notes in your dashboard: https://southernarchitecture.in/dashboard`
+                  : `Great news ${architectRow.name || "Architect"}! Your S-ARC design listing *${listingTitle}* is now *${nextStatus}* and live on https://southernarchitecture.in/designs`;
+              ctx.waitUntil(sendWhatsAppNotification(env, architectRow.phone, msg));
+            }
+          }
+        }
 
         return Response.json({ success: true, message: "Project updated successfully" }, { status: 200 });
       } catch (err: any) {
@@ -2682,8 +2774,25 @@ ${urls.map((u) => `  <url>
             cleanMessage
           ).run();
 
+          const studioAlertPhone = env.WA_ALERT_PHONE || DEFAULT_STUDIO_ALERT_WHATSAPP;
+          let architectPhone: string | null = null;
+          if (cleanProjectId) {
+            try {
+              const projArch = await env.DB.prepare(
+                `SELECT u.phone AS phone FROM projects p
+                 JOIN users u ON p.architect_id = u.id
+                 WHERE p.id = ? OR p.slug = ? LIMIT 1`
+              )
+                .bind(cleanProjectId, cleanProjectId)
+                .first<{ phone: string | null }>();
+              if (projArch?.phone) architectPhone = projArch.phone;
+            } catch (_) {}
+          }
+          const studioDigits = normalizePhoneDigits(studioAlertPhone);
+          const architectDigits = architectPhone ? normalizePhoneDigits(architectPhone) : "";
+
           ctx.waitUntil(
-            Promise.all([
+            Promise.allSettled([
               sendPlatformEmail(env, {
                 to: STUDIO_INBOX,
                 replyTo: { email: cleanEmail, name: cleanName },
@@ -2698,6 +2807,29 @@ ${urls.map((u) => `  <url>
                 text: `Hi ${cleanName},\n\nThank you for contacting S-ARC (Southern Architecture). We have received your inquiry (${inqId}) for ${cleanProjectName} and our studio team will reply shortly.\n\nWarm regards,\nS-ARC — Southern Architecture\nhttps://southernarchitecture.in`,
                 html: `<p>Hi ${escapeHtml(cleanName)},</p><p>Thank you for contacting <strong>S-ARC (Southern Architecture)</strong>. We have received your inquiry (<code>${escapeHtml(inqId)}</code>) regarding <strong>${escapeHtml(cleanProjectName)}</strong> and our studio team will reply shortly.</p><p>Warm regards,<br/>S-ARC — Southern Architecture<br/><a href="https://southernarchitecture.in">southernarchitecture.in</a></p>`,
               }),
+              sendWhatsAppNotification(
+                env,
+                studioAlertPhone,
+                `[S-ARC New Inquiry] #${inqId}\nProject: ${cleanProjectName}\nClient: ${cleanName}\nPhone: ${cleanPhone || "N/A"}\nLocation: ${cleanLocation} (${cleanDimensions})\nBudget: ${cleanBudget}\nMessage: ${cleanMessage.slice(0, 280)}`
+              ),
+              ...(architectDigits && architectDigits !== studioDigits
+                ? [
+                    sendWhatsAppNotification(
+                      env,
+                      architectPhone,
+                      `[S-ARC Project Inquiry] #${inqId}\nA buyer inquired about *${cleanProjectName}* (${cleanLocation}, ${cleanDimensions}, Budget: ${cleanBudget}). Log in to reply: https://southernarchitecture.in/dashboard`
+                    ),
+                  ]
+                : []),
+              ...(cleanPhone
+                ? [
+                    sendWhatsAppNotification(
+                      env,
+                      cleanPhone,
+                      `Hi ${cleanName}, thank you for contacting *S-ARC (Southern Architecture)*! We received your inquiry (${inqId}) for *${cleanProjectName}*, and our architect team will respond shortly.`
+                    ),
+                  ]
+                : []),
             ])
           );
 
@@ -2793,15 +2925,30 @@ ${urls.map((u) => `  <url>
         params.push(inqId);
         await env.DB.prepare(sql).bind(...params).run();
 
-        if (cleanReply && existing.client_email) {
+        if (cleanReply && (existing.client_email || existing.client_phone)) {
           ctx.waitUntil(
-            sendPlatformEmail(env, {
-              to: { email: existing.client_email, name: existing.client_name || "Homeowner" },
-              replyTo: STUDIO_SENDER,
-              subject: `Studio Reply: ${existing.project_name || "Your S-ARC Consultation"}`,
-              text: `Hi ${existing.client_name || "there"},\n\nAn architect has responded to your S-ARC consultation (${inqId}):\n\n"${cleanReply}"\n\nSign in to your S-ARC dashboard to review details: https://southernarchitecture.in/dashboard\n\n— S-ARC | Southern Architecture`,
-              html: `<p>Hi ${escapeHtml(existing.client_name || "there")},</p><p>An architect has responded to your <strong>S-ARC</strong> consultation (<code>${escapeHtml(inqId)}</code>) regarding <strong>${escapeHtml(existing.project_name || "your project")}</strong>:</p><blockquote style="border-left:3px solid #AD8065;padding-left:12px;color:#333;">${escapeHtml(cleanReply).replace(/\n/g, "<br/>")}</blockquote><p><a href="https://southernarchitecture.in/dashboard">Open your S-ARC Dashboard →</a></p>`,
-            })
+            Promise.allSettled([
+              ...(existing.client_email
+                ? [
+                    sendPlatformEmail(env, {
+                      to: { email: existing.client_email, name: existing.client_name || "Homeowner" },
+                      replyTo: STUDIO_SENDER,
+                      subject: `Studio Reply: ${existing.project_name || "Your S-ARC Consultation"}`,
+                      text: `Hi ${existing.client_name || "there"},\n\nAn architect has responded to your S-ARC consultation (${inqId}):\n\n"${cleanReply}"\n\nSign in to your S-ARC dashboard to review details: https://southernarchitecture.in/dashboard\n\n— S-ARC | Southern Architecture`,
+                      html: `<p>Hi ${escapeHtml(existing.client_name || "there")},</p><p>An architect has responded to your <strong>S-ARC</strong> consultation (<code>${escapeHtml(inqId)}</code>) regarding <strong>${escapeHtml(existing.project_name || "your project")}</strong>:</p><blockquote style="border-left:3px solid #AD8065;padding-left:12px;color:#333;">${escapeHtml(cleanReply).replace(/\n/g, "<br/>")}</blockquote><p><a href="https://southernarchitecture.in/dashboard">Open your S-ARC Dashboard →</a></p>`,
+                    }),
+                  ]
+                : []),
+              ...(existing.client_phone
+                ? [
+                    sendWhatsAppNotification(
+                      env,
+                      existing.client_phone,
+                      `Hi ${existing.client_name || "there"}, an architect replied to your S-ARC consultation (*${existing.project_name || inqId}*):\n\n"${cleanReply.slice(0, 600)}"\n\nView in your dashboard: https://southernarchitecture.in/dashboard`
+                    ),
+                  ]
+                : []),
+            ])
           );
         }
 
@@ -3027,13 +3174,20 @@ ${urls.map((u) => `  <url>
         }
 
         ctx.waitUntil(
-          sendPlatformEmail(env, {
-            to: { email: cleanEmail, name: cleanName },
-            replyTo: STUDIO_SENDER,
-            subject: "We received your message — S-ARC",
-            text: `Hi ${cleanName},\n\nThank you for reaching out to S-ARC (Southern Architecture). We received your message and will reply shortly.\n\n— S-ARC`,
-            html: `<p>Hi ${escapeHtml(cleanName)},</p><p>Thank you for reaching out to <strong>S-ARC (Southern Architecture)</strong>. We received your message and will get back to you shortly.</p><p>— S-ARC</p>`,
-          })
+          Promise.allSettled([
+            sendPlatformEmail(env, {
+              to: { email: cleanEmail, name: cleanName },
+              replyTo: STUDIO_SENDER,
+              subject: "We received your message — S-ARC",
+              text: `Hi ${cleanName},\n\nThank you for reaching out to S-ARC (Southern Architecture). We received your message and will reply shortly.\n\n— S-ARC`,
+              html: `<p>Hi ${escapeHtml(cleanName)},</p><p>Thank you for reaching out to <strong>S-ARC (Southern Architecture)</strong>. We received your message and will get back to you shortly.</p><p>— S-ARC</p>`,
+            }),
+            sendWhatsAppNotification(
+              env,
+              env.WA_ALERT_PHONE || DEFAULT_STUDIO_ALERT_WHATSAPP,
+              `[S-ARC Contact Form]\nSubject: ${cleanSubject}\nFrom: ${cleanName} (${cleanEmail})\nPhone: ${cleanPhone || "N/A"}\nMessage: ${cleanMessage.slice(0, 300)}`
+            ),
+          ])
         );
 
         return Response.json({ success: true, message: "Your message has been sent." }, { status: 200 });
