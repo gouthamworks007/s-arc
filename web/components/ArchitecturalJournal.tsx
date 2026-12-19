@@ -235,7 +235,7 @@ export default function ArchitecturalJournal({ articles }: ArchitecturalJournalP
         {/* Section Header */}
         <div className="flex flex-col md:flex-row md:items-end justify-between mb-4 sm:mb-6 gap-4">
           <div>
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-copper/10 border border-copper/20 text-copper text-[10px] sm:text-[11px] font-mono tracking-wider uppercase mb-2 sm:mb-3">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-copper/10 border border-copper/20 text-copper-dark text-[10px] sm:text-[11px] font-mono tracking-wider uppercase mb-2 sm:mb-3">
               <Home className="w-3.5 h-3.5" />
               <span>House Typologies</span>
             </div>
@@ -402,7 +402,7 @@ export default function ArchitecturalJournal({ articles }: ArchitecturalJournalP
                   key={idx}
                   onClick={() => scrollToMobileIndex(idx)}
                   aria-label={`Go to category ${idx + 1}`}
-                  className="p-1"
+                  className="p-2.5 min-w-[28px] min-h-[28px] flex items-center justify-center"
                 >
                   <span
                     className={`block h-1.5 rounded-full transition-all duration-300 ${

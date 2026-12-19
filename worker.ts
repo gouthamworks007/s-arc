@@ -803,9 +803,13 @@ ${urls.map((u) => `  <url>
   // 2. Serve uploaded files directly from Cloudflare R2 bucket with hardened security
   if (url.pathname.startsWith("/uploads/")) {
     const rawKey = url.pathname.replace(/^\/uploads\//, "");
-    let key = "";
+    let key = rawKey;
     try {
-      key = decodeURIComponent(rawKey);
+      for (let i = 0; i < 2; i++) {
+        const next = decodeURIComponent(key);
+        if (next === key) break;
+        key = next;
+      }
     } catch {
       return new Response("Bad Request: Malformed file path", { status: 400 });
     }
@@ -860,7 +864,11 @@ ${urls.map((u) => `  <url>
         console.warn("R2 fetch error:", e);
       }
     }
-    return env.ASSETS.fetch(request);
+    const staticAssetRes = await env.ASSETS.fetch(request);
+    if ((staticAssetRes.headers.get("content-type") || "").includes("text/html")) {
+      return new Response("Not Found", { status: 404 });
+    }
+    return staticAssetRes;
   }
 
   // 2b. Edge Maintenance Mode Gate (cached 45s from D1; returns 503 + Retry-After + X-Robots-Tag: noindex, nofollow)
@@ -933,7 +941,11 @@ ${urls.map((u) => `  <url>
 
   // Only intercept /api/ requests; everything else is served by Cloudflare Static Assets
   if (!url.pathname.startsWith("/api/")) {
-    return env.ASSETS.fetch(request);
+    const staticAssetRes = await env.ASSETS.fetch(request);
+    if ((staticAssetRes.headers.get("content-type") || "").includes("text/html")) {
+      return new Response("Not Found", { status: 404 });
+    }
+    return staticAssetRes;
   }
 
     const host = request.headers.get("x-forwarded-host") || request.headers.get("host") || url.host;

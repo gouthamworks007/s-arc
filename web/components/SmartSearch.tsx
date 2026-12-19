@@ -263,7 +263,7 @@ function PlotDiagram({
             key={s}
             role="button"
             tabIndex={0}
-            aria-label={`Put the road on the ${SIDE_NAME[s]} side`}
+            aria-label={`${main ? "Main road" : second ? "Side road" : "Road here"} on the ${SIDE_NAME[s]} side`}
             aria-pressed={main}
             onClick={() => onPickSide(s)}
             onKeyDown={(e) => {
