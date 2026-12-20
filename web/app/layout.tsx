@@ -15,7 +15,7 @@ const StickyWhatsApp = dynamic(() => import("@/components/StickyWhatsApp"), { ss
 // Header Font: Cormorant Garamond (self-hosted Latin .woff2 subsetted by next/font at build time)
 const cormorantGaramond = Cormorant_Garamond({
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+  weight: ["400", "500", "600"],
   style: ["normal", "italic"],
   variable: "--font-serif",
   display: "swap",
@@ -24,7 +24,7 @@ const cormorantGaramond = Cormorant_Garamond({
 // Body Font: Space Grotesk (self-hosted Latin .woff2 subsetted by next/font at build time)
 const spaceGrotesk = Space_Grotesk({
   subsets: ["latin"],
-  weight: ["300", "400", "500", "600", "700"],
+  weight: ["400", "500", "600"],
   variable: "--font-sans",
   display: "swap",
 });

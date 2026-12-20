@@ -55,7 +55,7 @@ const HOUSE_CATEGORIES: HouseCategory[] = [
     climateFeature: "Deep overhangs help shield walls from driving monsoon rain",
     tags: ["Deep Overhangs", "Timber Louvers", "Garden Terraces"],
     styleParam: "MODERN TROPICAL",
-    image: "https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fm=webp&fit=crop&w=560&q=70",
+    image: "https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fm=webp&fit=crop&w=440&q=65",
     keyHighlights: [
       "Operable timber screens filtering harsh tropical sun",
       "Planted buffer courts around ground-floor living zones",
@@ -74,7 +74,7 @@ const HOUSE_CATEGORIES: HouseCategory[] = [
     climateFeature: "Pitched clay-tile roofs shed heavy monsoon rain quickly",
     tags: ["Clay Tile Roof", "Charupadi", "Laterite Masonry"],
     styleParam: "TRADITIONAL",
-    image: "https://images.unsplash.com/photo-1580587771525-78b9dba3b914?auto=format&fm=webp&fit=crop&w=560&q=70",
+    image: "https://images.unsplash.com/photo-1580587771525-78b9dba3b914?auto=format&fm=webp&fit=crop&w=440&q=65",
     keyHighlights: [
       "Shaded Charupadi perimeter seating overlooking gardens",
       "Thick laterite stone masonry moderating daytime heat",
@@ -93,7 +93,7 @@ const HOUSE_CATEGORIES: HouseCategory[] = [
     climateFeature: "Cantilevered slabs and solar fins reduce western heat gain",
     tags: ["Cantilever Decks", "Solar Fins", "Double-Height"],
     styleParam: "CONTEMPORARY",
-    image: "https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fm=webp&fit=crop&w=560&q=70",
+    image: "https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fm=webp&fit=crop&w=440&q=65",
     keyHighlights: [
       "Projected terrace slabs shading lower living rooms",
       "Exterior fins angled against afternoon western sun",
@@ -112,7 +112,7 @@ const HOUSE_CATEGORIES: HouseCategory[] = [
     climateFeature: "Top-lit stairwell shaft brings daylight into tight city plots",
     tags: ["Compact Plot", "Sky-Lit Core", "Clean Geometry"],
     styleParam: "MINIMALIST",
-    image: "https://images.unsplash.com/photo-1600607687920-4e2a09cf159d?auto=format&fm=webp&fit=crop&w=560&q=70",
+    image: "https://images.unsplash.com/photo-1600607687920-4e2a09cf159d?auto=format&fm=webp&fit=crop&w=440&q=65",
     keyHighlights: [
       "Narrow-frontage layouts suited to urban KMBR setbacks",
       "Central skylit stair bringing light without side windows",
@@ -131,7 +131,7 @@ const HOUSE_CATEGORIES: HouseCategory[] = [
     climateFeature: "Shaded loggias channel offshore breezes through rooms",
     tags: ["Arched Loggias", "Lime Stucco", "Coastal Durability"],
     styleParam: "MEDITERRANEAN",
-    image: "https://images.unsplash.com/photo-1600607687644-c7171b42498f?auto=format&fm=webp&fit=crop&w=560&q=70",
+    image: "https://images.unsplash.com/photo-1600607687644-c7171b42498f?auto=format&fm=webp&fit=crop&w=440&q=65",
     keyHighlights: [
       "Breathable hydraulic lime renders suited to salt humidity",
       "Arched breezeway corridors oriented toward coastal winds",

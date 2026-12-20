@@ -234,15 +234,16 @@ export default function Hero({ onExploreClick, onProjectClick }: HeroProps) {
               {/* Continuous scrolling track with instant SSR slide 0 LCP & animated subsequent slides */}
               {!hasInteracted && currentSlide === 0 ? (
                 <div className="absolute inset-0 w-full h-full">
-                  <Image
-                    src={activeSlide.image}
-                    alt={activeSlide.alt}
-                    fill
-                    priority
-                    fetchPriority="high"
-                    className="object-cover object-center"
-                    sizes="(max-width: 1024px) 100vw, 60vw"
-                  />
+                  <picture className="block w-full h-full">
+                    <source media="(max-width: 640px)" srcSet="/showcase-courtyard-mobile.webp" />
+                    <img
+                      src={activeSlide.image}
+                      alt={activeSlide.alt}
+                      fetchPriority="high"
+                      decoding="async"
+                      className="w-full h-full object-cover object-center"
+                    />
+                  </picture>
                 </div>
               ) : (
                 <AnimatePresence initial={false} custom={direction} mode="popLayout">
