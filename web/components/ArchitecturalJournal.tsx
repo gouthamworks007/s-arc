@@ -36,7 +36,7 @@ const HOUSE_CATEGORIES: HouseCategory[] = [
     climateFeature: "Central convective courtyard supports cross-ventilation",
     tags: ["Nadumuttam Court", "Cross Ventilation", "Private Living"],
     styleParam: "COURTYARD",
-    image: "/showcase-courtyard.webp",
+    image: "/showcase-courtyard-mobile.webp",
     keyHighlights: [
       "Open-to-sky central court aiding passive air circulation",
       "Perimeter verandahs shading private bedroom wings",

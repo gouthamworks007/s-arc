@@ -47,7 +47,7 @@ export default function NetworkCarousel() {
       desc: "Residential architectural plans with dimensioned CAD drawings, structural schedules, and BOQ documentation.",
       href: "/designs",
       linkText: "Explore Designs",
-      image: "/showcase-courtyard.webp",
+      image: "/showcase-courtyard-mobile.webp",
     },
     {
       id: "plot-my-land",
