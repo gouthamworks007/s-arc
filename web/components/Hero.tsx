@@ -61,6 +61,7 @@ const HERO_SLIDES = [
 export default function Hero({ onExploreClick, onProjectClick }: HeroProps) {
   const { projects } = useProjects();
   const [currentSlide, setCurrentSlide] = useState(0);
+  const [hasInteracted, setHasInteracted] = useState(false);
   const [direction, setDirection] = useState<1 | -1>(1);
   const [isPaused, setIsPaused] = useState(false);
   const touchStartX = useRef<number | null>(null);
@@ -77,11 +78,13 @@ export default function Hero({ onExploreClick, onProjectClick }: HeroProps) {
   const distinctStyles = new Set(publishedProjects.map((p) => p.style).filter(Boolean)).size || 3;
 
   const nextSlide = useCallback(() => {
+    setHasInteracted(true);
     setDirection(1);
     setCurrentSlide((prev) => (prev + 1) % HERO_SLIDES.length);
   }, []);
 
   const prevSlide = useCallback(() => {
+    setHasInteracted(true);
     setDirection(-1);
     setCurrentSlide((prev) => (prev - 1 + HERO_SLIDES.length) % HERO_SLIDES.length);
   }, []);
@@ -110,6 +113,7 @@ export default function Hero({ onExploreClick, onProjectClick }: HeroProps) {
     if (isPaused) return;
 
     const timer = setInterval(() => {
+      setHasInteracted(true);
       setDirection(1);
       setCurrentSlide((prev) => (prev + 1) % HERO_SLIDES.length);
     }, 5500);
@@ -137,13 +141,8 @@ export default function Hero({ onExploreClick, onProjectClick }: HeroProps) {
       <div className="max-w-7xl mx-auto px-6 sm:px-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-8 items-stretch">
           
-          {/* Left Column: Editorial Typography & Stats */}
-          <motion.div 
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-            className="lg:col-span-5 flex flex-col justify-between pt-2 lg:pt-4"
-          >
+          {/* Left Column: Editorial Typography & Stats (paints immediately without hiding behind JS opacity animation) */}
+          <div className="lg:col-span-5 flex flex-col justify-between pt-2 lg:pt-4">
             <div>
               {/* Overline tag */}
               <div className="text-[11px] font-semibold tracking-widestExtra text-copper uppercase mb-3">
@@ -220,7 +219,7 @@ export default function Hero({ onExploreClick, onProjectClick }: HeroProps) {
                 </div>
               </div>
             </div>
-          </motion.div>
+          </div>
 
           {/* Right Column: Continuous Scrolling Carousel (Looping every 5.5s + Swipeable on Mobile) */}
           <div 
@@ -232,30 +231,44 @@ export default function Hero({ onExploreClick, onProjectClick }: HeroProps) {
           >
             <div className="relative w-full h-full overflow-hidden rounded-2xl sm:rounded-3xl bg-charcoal group shadow-card">
               
-              {/* Continuous scrolling track with side-by-side exit & enter */}
-              <AnimatePresence initial={false} custom={direction} mode="popLayout">
-                <motion.div
-                  key={currentSlide}
-                  custom={direction}
-                  variants={slideVariants}
-                  initial="enter"
-                  animate="center"
-                  exit="exit"
-                  transition={{
-                    x: { duration: 0.65, ease: [0.25, 1, 0.5, 1] },
-                  }}
-                  className="absolute inset-0 w-full h-full"
-                >
+              {/* Continuous scrolling track with instant SSR slide 0 LCP & animated subsequent slides */}
+              {!hasInteracted && currentSlide === 0 ? (
+                <div className="absolute inset-0 w-full h-full">
                   <Image
                     src={activeSlide.image}
                     alt={activeSlide.alt}
                     fill
-                    priority={currentSlide === 0}
+                    priority
+                    fetchPriority="high"
                     className="object-cover object-center"
                     sizes="(max-width: 1024px) 100vw, 60vw"
                   />
-                </motion.div>
-              </AnimatePresence>
+                </div>
+              ) : (
+                <AnimatePresence initial={false} custom={direction} mode="popLayout">
+                  <motion.div
+                    key={currentSlide}
+                    custom={direction}
+                    variants={slideVariants}
+                    initial="enter"
+                    animate="center"
+                    exit="exit"
+                    transition={{
+                      x: { duration: 0.65, ease: [0.25, 1, 0.5, 1] },
+                    }}
+                    className="absolute inset-0 w-full h-full"
+                  >
+                    <Image
+                      src={activeSlide.image}
+                      alt={activeSlide.alt}
+                      fill
+                      priority={currentSlide === 0}
+                      className="object-cover object-center"
+                      sizes="(max-width: 1024px) 100vw, 60vw"
+                    />
+                  </motion.div>
+                </AnimatePresence>
+              )}
 
               {/* Architectural Vignette Overlay */}
               <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/20 pointer-events-none" />
@@ -269,6 +282,7 @@ export default function Hero({ onExploreClick, onProjectClick }: HeroProps) {
                       <button
                         key={idx}
                         onClick={() => {
+                          setHasInteracted(true);
                           setDirection(idx >= currentSlide ? 1 : -1);
                           setCurrentSlide(idx);
                         }}

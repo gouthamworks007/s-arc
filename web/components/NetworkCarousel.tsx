@@ -56,7 +56,7 @@ export default function NetworkCarousel() {
       desc: "Interactive plot dimensioning, Cent-to-SqFt conversion, and indicative KMBR 2019 setback projections.",
       href: "/plot-my-land",
       linkText: "Open Plot My Land",
-      image: "https://images.unsplash.com/photo-1524813686514-a57563d77d66?auto=format&fit=crop&w=800&q=80",
+      image: "https://images.unsplash.com/photo-1524813686514-a57563d77d66?auto=format&fm=webp&fit=crop&w=560&q=70",
     },
     {
       id: "styles",
@@ -65,7 +65,7 @@ export default function NetworkCarousel() {
       desc: "Explore Traditional Nalukettu courtyards, Modern Tropical, Minimalist Monoliths, and Mediterranean designs.",
       href: "/styles",
       linkText: "Discover Styles",
-      image: "https://images.unsplash.com/photo-1580587771525-78b9dba3b914?auto=format&fit=crop&w=800&q=80",
+      image: "https://images.unsplash.com/photo-1580587771525-78b9dba3b914?auto=format&fm=webp&fit=crop&w=560&q=70",
     },
     {
       id: "architects",
@@ -74,7 +74,7 @@ export default function NetworkCarousel() {
       desc: "Connect with verified, COA-licensed architects and vetted residential design practices across South India.",
       href: "/architects",
       linkText: "Meet the Creators",
-      image: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=800&q=80",
+      image: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fm=webp&fit=crop&w=560&q=70",
     },
     {
       id: "packages",
@@ -83,7 +83,7 @@ export default function NetworkCarousel() {
       desc: "Transparent deliverable tiers: Municipal Permit Sets, Builder Working Drawings, and Turnkey BIM + BOQ.",
       href: "/licensing",
       linkText: "View Licensing & Scopes",
-      image: "https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?auto=format&fit=crop&w=800&q=80",
+      image: "https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?auto=format&fm=webp&fit=crop&w=560&q=70",
     },
     {
       id: "typologies",
@@ -92,7 +92,7 @@ export default function NetworkCarousel() {
       desc: "Regional house categories suited to Kerala monsoons, compact urban parcels, and sloped terrain.",
       href: "/#inspiration",
       linkText: "Explore Typologies",
-      image: "https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=800&q=80",
+      image: "https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fm=webp&fit=crop&w=560&q=70",
     },
   ];
   const scrollRef = useRef<HTMLDivElement>(null);

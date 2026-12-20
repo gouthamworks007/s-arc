@@ -1,22 +1,21 @@
 "use client";
 
 import React, { useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import Image from "next/image";
-import Link from "next/link";
 import Navbar from "@/components/Navbar";
 import Hero from "@/components/Hero";
 import SmartSearch from "@/components/SmartSearch";
-import HowItWorks from "@/components/HowItWorks";
-import NetworkCarousel from "@/components/NetworkCarousel";
-import ArchitecturalJournal from "@/components/ArchitecturalJournal";
-import PreFooterBanner from "@/components/PreFooterBanner";
-import Footer from "@/components/Footer";
-
-import SellerModal from "@/components/SellerModal";
-import StoryModal from "@/components/StoryModal";
 
 import { JOURNAL_ARTICLES } from "@/lib/data";
+
+const HowItWorks = dynamic(() => import("@/components/HowItWorks"));
+const NetworkCarousel = dynamic(() => import("@/components/NetworkCarousel"));
+const ArchitecturalJournal = dynamic(() => import("@/components/ArchitecturalJournal"));
+const PreFooterBanner = dynamic(() => import("@/components/PreFooterBanner"));
+const Footer = dynamic(() => import("@/components/Footer"));
+const SellerModal = dynamic(() => import("@/components/SellerModal"), { ssr: false });
+const StoryModal = dynamic(() => import("@/components/StoryModal"), { ssr: false });
 
 export default function HomePage() {
   const router = useRouter();

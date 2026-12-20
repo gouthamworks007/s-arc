@@ -2,6 +2,12 @@
   "name": "s-arc-web",
   "version": "0.1.0",
   "private": true,
+  "browserslist": [
+    "chrome >= 100",
+    "edge >= 100",
+    "firefox >= 100",
+    "safari >= 15.4"
+  ],
   "scripts": {
     "dev": "node scripts/clean.mjs && next dev",
     "build": "node scripts/clean.mjs && next build && node scripts/export-out.mjs",

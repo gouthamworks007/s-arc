@@ -1,10 +1,12 @@
 "use client";
 
 import React from "react";
+import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/lib/authContext";
-import MaintenanceScreen from "@/components/MaintenanceScreen";
 import { ShieldAlert } from "lucide-react";
+
+const MaintenanceScreen = dynamic(() => import("@/components/MaintenanceScreen"), { ssr: false });
 
 export default function MaintenanceGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
